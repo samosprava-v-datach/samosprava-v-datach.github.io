@@ -1,0 +1,301 @@
+"""Write site/index.html from the data that the other sites publish.
+
+Headlines are statements about the data. The build stops when one is no longer true,
+and the last published page stays online.
+"""
+
+import json
+import re
+from datetime import date
+from html import escape
+from pathlib import Path
+from urllib.request import Request, urlopen
+
+ROOT = Path(__file__).resolve().parents[1]
+HOME = "https://samosprava-v-datach.github.io/"
+VOTES = f"{HOME}municipal-tracker/"
+SPENDING = f"{HOME}trnava-crzp/"
+TRNAVA = f"{HOME}trnava-byvanie/"
+BRATISLAVA = f"{HOME}bratislava-byvanie/"
+HOUSING = "https://raw.githubusercontent.com/samosprava-v-datach/{}/main/data/housing.json"
+CONTACT = "samosprava.data.opravy@gmail.com"
+
+# "ide 39 € na …": topics of the spending site whose form changes after "na"
+AFTER_NA = {
+    "Odpad a čistota": "odpad a čistotu",
+    "Energie a voda": "energie a vodu",
+    "Správa budov a majetku": "správu budov a majetku",
+    "Školy a sociálna pomoc": "školy a sociálnu pomoc",
+    "Kultúra a šport": "kultúru a šport",
+}
+OTHER_SITES = {
+    "trnava": [(SPENDING, "Výdavky"), (TRNAVA, "Byty a obyvatelia")],
+    "bratislava": [(BRATISLAVA, "Byty a obyvatelia")],
+}
+
+
+def fetch(url: str) -> str:
+    with urlopen(Request(url, headers={"User-Agent": "samosprava-v-datach"}), timeout=60) as reply:
+        return reply.read().decode("utf-8")
+
+
+def fetch_json(url: str) -> dict:
+    return json.loads(fetch(url))
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise SystemExit(f"Nothing was written: {message}")
+
+
+def num(value: int) -> str:
+    return f"{value:,}".replace(",", "\u00a0")
+
+
+def day(iso: str) -> str:
+    year, month, number = iso.split("-")
+    return f"{int(number)}.\u00a0{int(month)}.\u00a0{year}"
+
+
+def finding(headline: str, chart: str, note: str, url: str, label: str) -> str:
+    return f"""<article class="finding"><div class="wrap">
+<h2>{headline}</h2>
+{chart}
+<div class="foot"><p class="note">{note}</p><a href="{url}">{label}</a></div>
+</div></article>
+"""
+
+
+def columns(bars: list[tuple[str, int, bool]], label: str, few: bool = False) -> str:
+    """Bars of (label, value, incomplete year)."""
+    top = max(value for _, value, _ in bars)
+    items = "".join(
+        f'<li{" class=part" if part else ""}><b>{num(value)}</b>'
+        f'<i style="height:{value / top * 190:.0f}px"></i><span>{name}</span></li>'
+        for name, value, part in bars
+    )
+    return f'<ol class="cols{" few" if few else ""}" role="img" aria-label="{escape(label)}">{items}</ol>'
+
+
+def voting(trnava: dict) -> str:
+    slug, term = trnava["slug"], trnava["summary"]["compare_term_id"]
+    overview = fetch_json(f"{VOTES}assets/data/{slug}/terms/{term}/overview_full_abs0n.json")
+    people = sorted(overview["councilors"], key=lambda c: c["participation_rate"])
+    typical = trnava["summary"]["median_participation"] * 100
+    stacks: dict[int, int] = {}
+    dots = ""
+    for person in people:
+        rate = person["participation_rate"] * 100
+        place = min(int(rate // 2) * 2 + 1, 99)
+        level = stacks.get(place, 0)
+        stacks[place] = level + 1
+        title = escape(f"{person['councilor_name']}: {rate:.0f} %")
+        dots += f'<i style="left:{place}%;bottom:{level * 1.5}em" title="{title}"></i>'
+    axis = "".join(
+        f'<span style="left:{x}%">{x}{" %" if x == 100 else ""}</span>' for x in range(0, 101, 20)
+    )
+    low, high = (round(p["participation_rate"] * 100) for p in (people[0], people[-1]))
+    label = f"Účasť {len(people)} poslancov Trnavy od {low} do {high} %, typická je {typical:.0f} %"
+    chart = (
+        f'<div class="dots" role="img" aria-label="{label}">'
+        f'<div class="pl" style="height:{max(stacks.values()) * 1.5 + 0.4:.1f}em">{dots}'
+        f'<em style="left:{typical:.1f}%"></em></div><div class="ax">{axis}</div></div>'
+    )
+    return finding(
+        f"Trnavský poslanec sa typicky zapojí do {typical:.0f} zo 100 hlasovaní",
+        chart,
+        f"Jeden bod je jeden poslanec mestského zastupiteľstva, {term.replace('-', ' až ')}. "
+        "Čiara je stred. Zdroj: záznamy o hlasovaní mesta Trnava.",
+        VOTES,
+        "Hlasovania v mestách a krajoch",
+    )
+
+
+def spending(page: str) -> tuple[str, str, str]:
+    """The finding, the total and its period, as the spending site states them."""
+    lead = re.search(r'<p class="lead">(.+?) mesto dostalo faktúry za <strong>(.+?)</strong>', page)
+    pieces = [
+        (name, int(euros), short)
+        for name, euros, short in re.findall(
+            r'title="([^"]+): (\d+) € zo 100 €".*?<span class="short">(.+?)</span>', page
+        )
+    ]
+    require(bool(lead) and len(pieces) >= 6, "the spending site has a different form")
+    period, total = lead.groups()
+    named = [piece for piece in pieces if piece[0] != "Nezaradené"][:6]
+    require(max(pieces, key=lambda p: p[1])[0] != "Nezaradené", "most invoices have no topic")
+    rest = 100 - sum(euros for _, euros, _ in named)
+    parts = "".join(
+        f'<li style="flex:{euros}"><b>{euros}\u00a0€</b><span>{name if euros >= 10 else short}</span></li>'
+        for name, euros, short in [*named, ("Ostatné", rest, "Ostatné")]
+    )
+    name, euros, _ = named[0]
+    topic = AFTER_NA.get(name, name[0].lower() + name[1:])
+    html = finding(
+        f"Zo 100\u00a0€ na faktúrach Trnavy ide {euros}\u00a0€ na {topic}",
+        f'<ul class="eu">{parts}</ul>',
+        f"{period}, spolu {total}. Témy sú odhadnuté z predmetu faktúry. "
+        "Zdroj: otvorené dáta mesta Trnava.",
+        SPENDING,
+        "Výdavky mesta Trnava",
+    )
+    return html, total, period
+
+
+def trnava_housing(data: dict) -> str:
+    this_year = int(data["updated"][:4])
+    years = data["flats"]["years"]
+    residents = {row["year"]: row["residents"] for row in data["population"]}
+    last = this_year - 1
+    lost = residents[last - 10] - residents[last]
+    require(lost > 0, "Trnava no longer loses registered residents")
+    unfinished = f"Rok {this_year} ešte nie je celý. " if years[-1]["year"] == this_year else ""
+    return finding(
+        "Bytov v Trnave pribúda, prihlásených obyvateľov ubúda",
+        columns(
+            [(f"{y['year'] % 100:02}", y["bd"], y["year"] == this_year) for y in years],
+            f"Dokončené byty v bytových domoch v Trnave podľa roku, {years[0]['year']} až {years[-1]['year']}",
+        ),
+        f"Dokončené byty v bytových domoch, {years[0]['year']} až {years[-1]['year']}. {unfinished}"
+        f"Od konca roka {last - 10} do konca roka {last} ubudlo {num(lost)} obyvateľov. "
+        "Zdroj: otvorené dáta mesta Trnava.",
+        TRNAVA,
+        "Byty a obyvatelia Trnavy",
+    )
+
+
+def bratislava_housing(data: dict) -> str:
+    stock = data["housing_stock"]
+    before, after = stock[-2], stock[-1]
+    require(after["year"] - before["year"] == 10, "the last two censuses are not ten years apart")
+    return finding(
+        f"Za desať rokov pribudlo v Bratislave {num(after['flats'] - before['flats'])} bytov",
+        columns(
+            [(str(s["year"]), s["flats"], False) for s in stock],
+            "Počet bytov v Bratislave podľa sčítaní",
+            few=True,
+        ),
+        f"Všetky byty v meste podľa sčítaní, {stock[0]['year']} až {after['year']}. "
+        f"Nárast je medzi rokmi {before['year']} a {after['year']}. Zdroj: Open Data Bratislava.",
+        BRATISLAVA,
+        "Byty a obyvatelia Bratislavy",
+    )
+
+
+def places(councils: list[dict]) -> str:
+    """Every city and region with links to all that the sites have about it."""
+    order = str.maketrans("áäčďéíĺľňóôŕšťúýž", "aacdeillnoorstuyz")
+
+    def table(level_name: str, rows: list[dict], more: bool) -> str:
+        body = ""
+        for council in sorted(rows, key=lambda c: c["name"].lower().translate(order)):
+            summary = council["summary"]
+            url = f"{VOTES}?city={council['slug']}&amp;term={summary['compare_term_id']}"
+            links = ", ".join(
+                f'<a href="{link}">{text}</a>' for link, text in OTHER_SITES.get(council["slug"], [])
+            )
+            body += (
+                f'<tr><td><a href="{url}">{escape(council["name"].replace(" (VÚC)", ""))}</a></td>'
+                f'<td class="num">{summary["median_participation"] * 100:.0f}\u00a0%</td>'
+                f"{f'<td>{links}</td>' if more else ''}</tr>\n"
+            )
+        head = "<th>Ďalšie prehľady</th>" if more else ""
+        return (
+            f'<table class="data"><thead><tr><th>{level_name}</th><th class="num">Účasť</th>{head}'
+            f"</tr></thead><tbody>\n{body}</tbody></table>"
+        )
+
+    regions = [c for c in councils if c["level"] == "region"]
+    cities = [c for c in councils if c["level"] != "region"]
+    return f'<div class="places">{table("Mesto", cities, True)}{table("Kraj", regions, False)}</div>'
+
+
+def main() -> None:
+    councils = [
+        c for c in fetch_json(f"{VOTES}assets/data/jurisdictions.json")["jurisdictions"] if c["has_data"]
+    ]
+    terms = {c["summary"]["compare_term_id"] for c in councils}
+    require(len(terms) == 1, f"councils are compared over different terms: {sorted(terms)}")
+    term = terms.pop().replace("-", " až ")
+    trnava = next(c for c in councils if c["slug"] == "trnava")
+    people = sum(c["summary"]["compare_councilors"] for c in councils)
+    votes = sum(c["summary"]["compare_votes"] for c in councils)
+
+    money, total, period = spending(fetch(SPENDING))
+    findings = (
+        voting(trnava)
+        + money
+        + trnava_housing(fetch_json(HOUSING.format("trnava-byvanie")))
+        + bratislava_housing(fetch_json(HOUSING.format("bratislava-byvanie")))
+    )
+    description = (
+        "Ako hlasujú poslanci, za čo mesto platí a ako pribúdajú byty. "
+        "Prehľady z verejných záznamov slovenských miest a krajov."
+    )
+    html = f"""<!doctype html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Samospráva v dátach</title>
+<meta name="description" content="{description}">
+<link rel="canonical" href="{HOME}">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="sk_SK">
+<meta property="og:url" content="{HOME}">
+<meta property="og:title" content="Samospráva v dátach">
+<meta property="og:description" content="{description}">
+<meta property="og:image" content="{HOME}logo/avatar-500.png">
+<link rel="icon" href="logo/favicon.svg">
+<link rel="stylesheet" href="samosprava.css">
+<link rel="stylesheet" href="style.css">
+<script src="theme.js"></script>
+</head>
+<body>
+<a class="skip" href="#obsah">Preskočiť na obsah</a>
+<header class="site-head"><div class="wrap"><img src="logo/logo.svg" alt=""><b><a href="./">Samospráva v dátach</a></b><small>neoficiálny projekt</small><a class="src" href="#zdroje">Odkiaľ sú údaje</a></div></header>
+<main id="obsah">
+<div class="wrap intro">
+<h1>Mestá a kraje v číslach, ktoré si môžete overiť</h1>
+<p class="lead">Z verejných záznamov počítame, ako hlasujú poslanci, za čo mesto platí a ako pribúdajú byty. Pri každom zistení si môžete otvoriť všetky údaje.</p>
+<p class="lead"><a href="#mesta">Nájdite svoje mesto alebo kraj</a></p>
+<dl class="figures">
+  <div><dt>poslancov v {len(councils)} mestských a krajských zastupiteľstvách</dt><dd>{num(people)}</dd></div>
+  <div><dt>hlasovaní v období {term}</dt><dd>{num(votes)}</dd></div>
+  <div><dt>na faktúrach mesta Trnava, {period[0].lower() + period[1:]}</dt><dd>{total}</dd></div>
+</dl>
+</div>
+
+{findings}
+<section class="block" id="mesta"><div class="wrap">
+<h2>Nájdite svoje mesto alebo kraj</h2>
+{places(councils)}
+<p class="note">Účasť hovorí, do koľkých zo 100 hlasovaní sa zapojil typický poslanec v období {term}.</p>
+</div></section>
+
+<section class="block"><div class="wrap">
+<h2>O projekte</h2>
+<dl class="about">
+  <div id="zdroje"><dt>Odkiaľ sú údaje</dt><dd>Hlasovania zo záznamov, ktoré mestá a kraje zverejňujú na svojich stránkach. Výdavky a byty z <a href="https://egov.trnava.sk/default.aspx?NavigationState=1100:0:">otvorených dát mesta Trnava</a>, z <a href="https://www.crz.gov.sk/">Centrálneho registra zmlúv</a> a z <a href="https://data.bratislava.sk/">Open Data Bratislava</a>. Ďalšie zdroje uvádza každý prehľad.</dd></div>
+  <div><dt>Nie je to úradná stránka</dt><dd>Samospráva v dátach je neoficiálny projekt. Mestá ani kraje ho neprevádzkujú a za výpočty nezodpovedajú.</dd></div>
+  <div><dt>Čo čísla nepovedia</dt><dd>Prečo je to tak. Poslanec mohol chýbať pre chorobu a nový byt môže byť prázdny. Každý prehľad preto opisuje, ako údaje čítať.</dd></div>
+  <div><dt>Súkromie</dt><dd>V prehľadoch výdavkov a bytov neuvádzame mená súkromných osôb.</dd></div>
+  <div><dt>Ako sa to počíta</dt><dd>Kód všetkých prehľadov je verejný na <a href="https://github.com/samosprava-v-datach">GitHube</a>.</dd></div>
+  <div><dt>Našli ste chybu?</dt><dd>Napíšte na <a href="mailto:{CONTACT}">{CONTACT}</a> a pridajte odkaz na stránku, kde ste ju našli.</dd></div>
+</dl>
+</div></section>
+</main>
+<footer class="site-foot"><div class="wrap">
+<b>Samospráva v dátach</b>
+<ul><li><a href="{VOTES}">Hlasovania v mestách a krajoch</a></li><li><a href="{SPENDING}">Výdavky mesta Trnava</a></li><li><a href="{TRNAVA}">Byty a obyvatelia Trnavy</a></li><li><a href="{BRATISLAVA}">Byty a obyvatelia Bratislavy</a></li></ul>
+<p class="note">Neoficiálny projekt. Mestá ani kraje ho neprevádzkujú. Čísla na tejto stránke sme načítali {day(date.today().isoformat())}.</p>
+</div></footer>
+</body>
+</html>
+"""
+    (ROOT / "site" / "index.html").write_text(html, encoding="utf-8", newline="\n")
+    print("site/index.html written")
+
+
+if __name__ == "__main__":
+    main()

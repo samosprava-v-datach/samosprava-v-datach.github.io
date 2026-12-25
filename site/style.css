@@ -1,0 +1,24 @@
+/* Only what the home page adds to samosprava.css: the introduction, the table of places and the notes about the project. */
+html { scroll-behavior: smooth; }
+.skip { position: absolute; left: -999px; } .skip:focus { left: 8px; top: 8px; background: var(--bg); padding: 8px; z-index: 2; }
+dl, dd { margin: 0; }
+
+.intro { padding-block: 28px 44px; } .intro h1 { margin-bottom: 18px; } .lead { max-width: 64ch; margin-bottom: 12px; font-size: 20px; }
+.figures { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px 36px; margin-top: 32px; }
+.figures div { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
+.figures dt { color: var(--muted); font-size: 16px; } .figures dd { font: 900 44px/1.15 var(--display); }
+
+.cols.few { gap: 12px; }
+
+.block { border-top: 3px solid var(--ink); } .block > .wrap { padding-block: 30px 60px; } .block h2 { margin-bottom: 24px; }
+.places { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px 56px; align-items: start; margin-bottom: 20px; }
+.places td:first-child a { font-weight: 700; } .places :is(th, td):nth-child(3) { padding-left: 20px; }
+.about { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 56px; } .about dt { margin-bottom: 4px; font: 800 19px/1.25 var(--display); } .about dd { max-width: 60ch; overflow-wrap: anywhere; }
+
+@media (max-width: 860px) { .places, .about { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) {
+  .intro { padding-block: 14px 32px; } .lead { font-size: 18px; } .figures { grid-template-columns: 1fr; gap: 14px; }
+  .block > .wrap { padding-block: 22px 40px; }
+  .cols.few { gap: 6px; } .cols.few b { display: inline; font-size: 13px; } .cols.few span { font-size: 13px; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
