@@ -22,3 +22,4 @@ dl, dd { margin: 0; }
   .cols.few { gap: 6px; } .cols.few b { display: inline; font-size: 13px; } .cols.few span { font-size: 13px; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+.finding .note a { font-size: inherit; font-weight: inherit; }

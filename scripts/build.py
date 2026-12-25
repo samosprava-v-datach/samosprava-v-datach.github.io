@@ -15,6 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 HOME = "https://samosprava-v-datach.github.io/"
 VOTES = f"{HOME}municipal-tracker/"
 SPENDING = f"{HOME}trnava-crzp/"
+SPENDING_BRATISLAVA = f"{HOME}bratislava-crzp/"
+NONCOMMERCIAL = '<a href="https://creativecommons.org/licenses/by-nc/4.0/deed.sk">CC BY-NC 4.0</a>'
 TRNAVA = f"{HOME}trnava-byvanie/"
 BRATISLAVA = f"{HOME}bratislava-byvanie/"
 HOUSING = "https://raw.githubusercontent.com/samosprava-v-datach/{}/main/data/housing.json"
@@ -27,10 +29,11 @@ AFTER_NA = {
     "Správa budov a majetku": "správu budov a majetku",
     "Školy a sociálna pomoc": "školy a sociálnu pomoc",
     "Kultúra a šport": "kultúru a šport",
+    "Električky, trolejbusy a MHD": "električky, trolejbusy a MHD",
 }
 OTHER_SITES = {
     "trnava": [(SPENDING, "Výdavky"), (TRNAVA, "Byty a obyvatelia")],
-    "bratislava": [(BRATISLAVA, "Byty a obyvatelia")],
+    "bratislava": [(SPENDING_BRATISLAVA, "Výdavky"), (BRATISLAVA, "Byty a obyvatelia")],
 }
 
 
@@ -111,8 +114,9 @@ def voting(trnava: dict) -> str:
     )
 
 
-def spending(page: str) -> tuple[str, str, str]:
+def spending(url: str, city: str, genitive: str, source: str) -> tuple[str, str, str]:
     """The finding, the total and its period, as the spending site states them."""
+    page = fetch(url)
     lead = re.search(r'<p class="lead">(.+?) mesto dostalo faktúry za <strong>(.+?)</strong>', page)
     pieces = [
         (name, int(euros), short)
@@ -120,10 +124,11 @@ def spending(page: str) -> tuple[str, str, str]:
             r'title="([^"]+): (\d+) € zo 100 €".*?<span class="short">(.+?)</span>', page
         )
     ]
-    require(bool(lead) and len(pieces) >= 6, "the spending site has a different form")
+    require(bool(lead) and len(pieces) >= 6, f"the spending site of {city} has a different form")
     period, total = lead.groups()
-    named = [piece for piece in pieces if piece[0] != "Nezaradené"][:6]
-    require(max(pieces, key=lambda p: p[1])[0] != "Nezaradené", "most invoices have no topic")
+    # A smaller piece has no room for its label.
+    named = [piece for piece in pieces if piece[0] != "Nezaradené" and piece[1] >= 5][:6]
+    require(max(pieces, key=lambda p: p[1])[0] != "Nezaradené", f"most invoices of {city} have no topic")
     rest = 100 - sum(euros for _, euros, _ in named)
     parts = "".join(
         f'<li style="flex:{euros}"><b>{euros}\u00a0€</b><span>{name if euros >= 10 else short}</span></li>'
@@ -132,12 +137,11 @@ def spending(page: str) -> tuple[str, str, str]:
     name, euros, _ = named[0]
     topic = AFTER_NA.get(name, name[0].lower() + name[1:])
     html = finding(
-        f"Zo 100\u00a0€ na faktúrach Trnavy ide {euros}\u00a0€ na {topic}",
+        f"Zo 100\u00a0€ na faktúrach {genitive} ide {euros}\u00a0€ na {topic}",
         f'<ul class="eu">{parts}</ul>',
-        f"{period}, spolu {total}. Témy sú odhadnuté z predmetu faktúry. "
-        "Zdroj: otvorené dáta mesta Trnava.",
-        SPENDING,
-        "Výdavky mesta Trnava",
+        f"{period}, spolu {total}. Témy sú odhadnuté z predmetu faktúry. {source}",
+        url,
+        f"Výdavky mesta {city}",
     )
     return html, total, period
 
@@ -221,10 +225,16 @@ def main() -> None:
     people = sum(c["summary"]["compare_councilors"] for c in councils)
     votes = sum(c["summary"]["compare_votes"] for c in councils)
 
-    money, total, period = spending(fetch(SPENDING))
+    money, total, period = spending(SPENDING, "Trnava", "Trnavy", "Zdroj: otvorené dáta mesta Trnava.")
+    money_bratislava, _, _ = spending(
+        SPENDING_BRATISLAVA, "Bratislava", "Bratislavy",
+        "Príspevok mesta na prevádzku MHD v nich takmer nie je. Zdroj údajov: Mesto Bratislava - "
+        f'<a href="https://data.bratislava.sk/">https://data.bratislava.sk</a>, {NONCOMMERCIAL}, len na nekomerčné použitie.',
+    )
     findings = (
         voting(trnava)
         + money
+        + money_bratislava
         + trnava_housing(fetch_json(HOUSING.format("trnava-byvanie")))
         + bratislava_housing(fetch_json(HOUSING.format("bratislava-byvanie")))
     )
@@ -276,7 +286,7 @@ def main() -> None:
 <section class="block"><div class="wrap">
 <h2>O projekte</h2>
 <dl class="about">
-  <div id="zdroje"><dt>Odkiaľ sú údaje</dt><dd>Hlasovania zo záznamov, ktoré mestá a kraje zverejňujú na svojich stránkach. Výdavky a byty z <a href="https://egov.trnava.sk/default.aspx?NavigationState=1100:0:">otvorených dát mesta Trnava</a>, z <a href="https://www.crz.gov.sk/">Centrálneho registra zmlúv</a> a z <a href="https://data.bratislava.sk/">Open Data Bratislava</a>. Ďalšie zdroje uvádza každý prehľad.</dd></div>
+  <div id="zdroje"><dt>Odkiaľ sú údaje</dt><dd>Hlasovania zo záznamov, ktoré mestá a kraje zverejňujú na svojich stránkach. Výdavky a byty z <a href="https://egov.trnava.sk/default.aspx?NavigationState=1100:0:">otvorených dát mesta Trnava</a>, z <a href="https://www.crz.gov.sk/">Centrálneho registra zmlúv</a> a z <a href="https://data.bratislava.sk/">Open Data Bratislava</a>. Údaje o výdavkoch Bratislavy majú licenciu {NONCOMMERCIAL}, len na nekomerčné použitie. Ďalšie zdroje uvádza každý prehľad.</dd></div>
   <div><dt>Nie je to úradná stránka</dt><dd>Samospráva v dátach je neoficiálny projekt. Mestá ani kraje ho neprevádzkujú a za výpočty nezodpovedajú.</dd></div>
   <div><dt>Čo čísla nepovedia</dt><dd>Prečo je to tak. Poslanec mohol chýbať pre chorobu a nový byt môže byť prázdny. Každý prehľad preto opisuje, ako údaje čítať.</dd></div>
   <div><dt>Súkromie</dt><dd>V prehľadoch výdavkov a bytov neuvádzame mená súkromných osôb.</dd></div>
@@ -287,7 +297,7 @@ def main() -> None:
 </main>
 <footer class="site-foot"><div class="wrap">
 <b>Samospráva v dátach</b>
-<ul><li><a href="{VOTES}">Hlasovania v mestách a krajoch</a></li><li><a href="{SPENDING}">Výdavky mesta Trnava</a></li><li><a href="{TRNAVA}">Byty a obyvatelia Trnavy</a></li><li><a href="{BRATISLAVA}">Byty a obyvatelia Bratislavy</a></li></ul>
+<ul><li><a href="{VOTES}">Hlasovania v mestách a krajoch</a></li><li><a href="{SPENDING}">Výdavky mesta Trnava</a></li><li><a href="{SPENDING_BRATISLAVA}">Výdavky mesta Bratislava</a></li><li><a href="{TRNAVA}">Byty a obyvatelia Trnavy</a></li><li><a href="{BRATISLAVA}">Byty a obyvatelia Bratislavy</a></li></ul>
 <p class="note">Neoficiálny projekt. Mestá ani kraje ho neprevádzkujú. Čísla na tejto stránke sme načítali {day(date.today().isoformat())}.</p>
 </div></footer>
 </body>
