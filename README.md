@@ -28,6 +28,6 @@ Write a function that returns `finding(headline, chart, note, url, label)` and a
 
 ## Design
 
-`site/samosprava.css`, `site/theme.js`, `site/logo/` and the fonts are copies from the
+`site/samosprava.css`, `site/theme.js`, `site/report.js`, `site/logo/` and the fonts are copies from the
 shared `design` repository. Change them there and copy them here. `site/style.css` has
 only what this page adds.
