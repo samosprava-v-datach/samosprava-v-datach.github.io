@@ -260,10 +260,11 @@ def main() -> None:
 <link rel="stylesheet" href="samosprava.css">
 <link rel="stylesheet" href="style.css">
 <script src="theme.js"></script>
+<script src="report.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#obsah">Preskočiť na obsah</a>
-<header class="site-head"><div class="wrap"><img src="logo/logo.svg" alt=""><b><a href="./">Samospráva v dátach</a></b><small>neoficiálny projekt</small><a class="src" href="#zdroje">Odkiaľ sú údaje</a></div></header>
+<header class="site-head"><div class="wrap"><img src="logo/logo.svg" alt=""><b><a href="./">Samospráva v dátach</a></b><small>neoficiálny projekt</small><a class="src" href="#zdroje">Odkiaľ sú údaje</a><a class="report" href="https://github.com/samosprava-v-datach/samosprava-v-datach.github.io/issues/new?template=chyba.yml" target="_blank" rel="noopener">Nahlásiť chybu</a></div></header>
 <main id="obsah">
 <div class="wrap intro">
 <h1>Mestá a kraje v číslach, ktoré si môžete overiť</h1>
