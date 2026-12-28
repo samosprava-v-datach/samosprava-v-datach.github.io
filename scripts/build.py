@@ -19,9 +19,10 @@ SPENDING_BRATISLAVA = f"{HOME}bratislava-crzp/"
 NONCOMMERCIAL = '<a href="https://creativecommons.org/licenses/by-nc/4.0/deed.sk">CC BY-NC 4.0</a>'
 TRNAVA = f"{HOME}trnava-byvanie/"
 BRATISLAVA = f"{HOME}bratislava-byvanie/"
-BUDGET = f"{HOME}trnava-rozpocet/"
-BUDGET_BRATISLAVA = f"{HOME}bratislava-rozpocet/"
-FINANCE = "https://raw.githubusercontent.com/samosprava-v-datach/{}/main/data/finance.json"
+BUDGETS = f"{HOME}rozpocty/"
+BUDGET = f"{BUDGETS}trnava/"
+BUDGET_BRATISLAVA = f"{BUDGETS}bratislava/"
+FINANCE = "https://raw.githubusercontent.com/samosprava-v-datach/rozpocty/main/cities/{}/finance.json"
 HOUSING = "https://raw.githubusercontent.com/samosprava-v-datach/{}/main/data/housing.json"
 CONTACT = "samosprava.data.opravy@gmail.com"
 
@@ -285,8 +286,8 @@ def main() -> None:
         voting(trnava)
         + money
         + money_bratislava
-        + trnava_budget(fetch_json(FINANCE.format("trnava-rozpocet")))
-        + bratislava_budget(fetch_json(FINANCE.format("bratislava-rozpocet")))
+        + trnava_budget(fetch_json(FINANCE.format("trnava")))
+        + bratislava_budget(fetch_json(FINANCE.format("bratislava")))
         + trnava_housing(fetch_json(HOUSING.format("trnava-byvanie")))
         + bratislava_housing(fetch_json(HOUSING.format("bratislava-byvanie")))
     )
@@ -350,7 +351,7 @@ def main() -> None:
 </main>
 <footer class="site-foot"><div class="wrap">
 <b>Samospráva v dátach</b>
-<ul><li><a href="{VOTES}">Hlasovania v mestách a krajoch</a></li><li><a href="{SPENDING}">Výdavky mesta Trnava</a></li><li><a href="{BUDGET}">Rozpočet a dlh Trnavy</a></li><li><a href="{SPENDING_BRATISLAVA}">Výdavky mesta Bratislava</a></li><li><a href="{BUDGET_BRATISLAVA}">Rozpočet a dlh Bratislavy</a></li><li><a href="{TRNAVA}">Byty a obyvatelia Trnavy</a></li><li><a href="{BRATISLAVA}">Byty a obyvatelia Bratislavy</a></li></ul>
+<ul><li><a href="{VOTES}">Hlasovania v mestách a krajoch</a></li><li><a href="{BUDGETS}">Rozpočty a dlhy miest</a></li><li><a href="{SPENDING}">Výdavky mesta Trnava</a></li><li><a href="{BUDGET}">Rozpočet a dlh Trnavy</a></li><li><a href="{SPENDING_BRATISLAVA}">Výdavky mesta Bratislava</a></li><li><a href="{BUDGET_BRATISLAVA}">Rozpočet a dlh Bratislavy</a></li><li><a href="{TRNAVA}">Byty a obyvatelia Trnavy</a></li><li><a href="{BRATISLAVA}">Byty a obyvatelia Bratislavy</a></li></ul>
 <p class="note">Neoficiálny projekt. Mestá ani kraje ho neprevádzkujú. Čísla na tejto stránke sme načítali {day(date.today().isoformat())}.</p>
 </div></footer>
 </body>
