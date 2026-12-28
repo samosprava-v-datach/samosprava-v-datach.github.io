@@ -19,6 +19,8 @@ SPENDING_BRATISLAVA = f"{HOME}bratislava-crzp/"
 NONCOMMERCIAL = '<a href="https://creativecommons.org/licenses/by-nc/4.0/deed.sk">CC BY-NC 4.0</a>'
 TRNAVA = f"{HOME}trnava-byvanie/"
 BRATISLAVA = f"{HOME}bratislava-byvanie/"
+BUDGET = f"{HOME}trnava-rozpocet/"
+FINANCE = "https://raw.githubusercontent.com/samosprava-v-datach/trnava-rozpocet/main/data/finance.json"
 HOUSING = "https://raw.githubusercontent.com/samosprava-v-datach/{}/main/data/housing.json"
 CONTACT = "samosprava.data.opravy@gmail.com"
 
@@ -32,7 +34,7 @@ AFTER_NA = {
     "Električky, trolejbusy a MHD": "električky, trolejbusy a MHD",
 }
 OTHER_SITES = {
-    "trnava": [(SPENDING, "Výdavky"), (TRNAVA, "Byty a obyvatelia")],
+    "trnava": [(SPENDING, "Výdavky"), (BUDGET, "Rozpočet a dlh"), (TRNAVA, "Byty a obyvatelia")],
     "bratislava": [(SPENDING_BRATISLAVA, "Výdavky"), (BRATISLAVA, "Byty a obyvatelia")],
 }
 
@@ -55,6 +57,10 @@ def num(value: int) -> str:
     return f"{value:,}".replace(",", "\u00a0")
 
 
+def millions(euros: float) -> str:
+    return f"{euros / 1e6:.1f}".replace(".", ",")
+
+
 def day(iso: str) -> str:
     year, month, number = iso.split("-")
     return f"{int(number)}.\u00a0{int(month)}.\u00a0{year}"
@@ -69,11 +75,11 @@ def finding(headline: str, chart: str, note: str, url: str, label: str) -> str:
 """
 
 
-def columns(bars: list[tuple[str, int, bool]], label: str, few: bool = False) -> str:
+def columns(bars: list[tuple[str, float, bool]], label: str, few: bool = False, show=num) -> str:
     """Bars of (label, value, incomplete year)."""
     top = max(value for _, value, _ in bars)
     items = "".join(
-        f'<li{" class=part" if part else ""}><b>{num(value)}</b>'
+        f'<li{" class=part" if part else ""}><b>{show(value)}</b>'
         f'<i style="height:{value / top * 190:.0f}px"></i><span>{name}</span></li>'
         for name, value, part in bars
     )
@@ -144,6 +150,26 @@ def spending(url: str, city: str, genitive: str, source: str) -> tuple[str, str,
         f"Výdavky mesta {city}",
     )
     return html, total, period
+
+
+def trnava_budget(data: dict) -> str:
+    years = data["individual"]
+    last = years[-1]
+    lowest = min(years, key=lambda y: y["bank_loans"])
+    require(last["bank_loans"] > 3 * lowest["bank_loans"], "the bank loans of Trnava are no longer three times the lowest")
+    return finding(
+        f"Bankové úvery Trnavy od roku {lowest['year']} narástli viac ako trojnásobne",
+        columns(
+            [(f"{y['year'] % 100:02}", y["bank_loans"], False) for y in years],
+            f"Bankové úvery mesta Trnava na konci roka v miliónoch eur, {years[0]['year']} až {last['year']}",
+            show=millions,
+        ),
+        f"Bankové úvery mesta na konci roka v miliónoch eur, {years[0]['year']} až {last['year']}. "
+        f"Na konci roka {last['year']} to bolo {num(round(last['debt_per_capita']))}\u00a0€ na prihláseného obyvateľa. "
+        "Zdroj: Register účtovných závierok.",
+        BUDGET,
+        "Rozpočet a dlh Trnavy",
+    )
 
 
 def trnava_housing(data: dict) -> str:
@@ -235,11 +261,12 @@ def main() -> None:
         voting(trnava)
         + money
         + money_bratislava
+        + trnava_budget(fetch_json(FINANCE))
         + trnava_housing(fetch_json(HOUSING.format("trnava-byvanie")))
         + bratislava_housing(fetch_json(HOUSING.format("bratislava-byvanie")))
     )
     description = (
-        "Ako hlasujú poslanci, za čo mesto platí a ako pribúdajú byty. "
+        "Ako hlasujú poslanci, za čo mesto platí, koľko dlhuje a ako pribúdajú byty. "
         "Prehľady z verejných záznamov slovenských miest a krajov."
     )
     html = f"""<!doctype html>
@@ -268,7 +295,7 @@ def main() -> None:
 <main id="obsah">
 <div class="wrap intro">
 <h1>Mestá a kraje v číslach, ktoré si môžete overiť</h1>
-<p class="lead">Z verejných záznamov počítame, ako hlasujú poslanci, za čo mesto platí a ako pribúdajú byty. Pri každom zistení si môžete otvoriť všetky údaje.</p>
+<p class="lead">Z verejných záznamov počítame, ako hlasujú poslanci, za čo mesto platí, koľko dlhuje a ako pribúdajú byty. Pri každom zistení si môžete otvoriť všetky údaje.</p>
 <p class="lead"><a href="#mesta">Nájdite svoje mesto alebo kraj</a></p>
 <dl class="figures">
   <div><dt>poslancov v {len(councils)} mestských a krajských zastupiteľstvách</dt><dd>{num(people)}</dd></div>
@@ -287,10 +314,10 @@ def main() -> None:
 <section class="block"><div class="wrap">
 <h2>O projekte</h2>
 <dl class="about">
-  <div id="zdroje"><dt>Odkiaľ sú údaje</dt><dd>Hlasovania zo záznamov, ktoré mestá a kraje zverejňujú na svojich stránkach. Výdavky a byty z <a href="https://egov.trnava.sk/default.aspx?NavigationState=1100:0:">otvorených dát mesta Trnava</a>, z <a href="https://www.crz.gov.sk/">Centrálneho registra zmlúv</a> a z <a href="https://data.bratislava.sk/">Open Data Bratislava</a>. Údaje o výdavkoch Bratislavy majú licenciu {NONCOMMERCIAL}, len na nekomerčné použitie. Ďalšie zdroje uvádza každý prehľad.</dd></div>
+  <div id="zdroje"><dt>Odkiaľ sú údaje</dt><dd>Hlasovania zo záznamov, ktoré mestá a kraje zverejňujú na svojich stránkach. Výdavky a byty z <a href="https://egov.trnava.sk/default.aspx?NavigationState=1100:0:">otvorených dát mesta Trnava</a>, z <a href="https://www.crz.gov.sk/">Centrálneho registra zmlúv</a> a z <a href="https://data.bratislava.sk/">Open Data Bratislava</a>. Rozpočet a dlh z <a href="https://www.registeruz.sk/">Registra účtovných závierok</a> a z dokumentov mesta Trnava. Údaje o výdavkoch Bratislavy majú licenciu {NONCOMMERCIAL}, len na nekomerčné použitie. Ďalšie zdroje uvádza každý prehľad.</dd></div>
   <div><dt>Nie je to úradná stránka</dt><dd>Samospráva v dátach je neoficiálny projekt. Mestá ani kraje ho neprevádzkujú a za výpočty nezodpovedajú.</dd></div>
   <div><dt>Čo čísla nepovedia</dt><dd>Prečo je to tak. Poslanec mohol chýbať pre chorobu a nový byt môže byť prázdny. Každý prehľad preto opisuje, ako údaje čítať.</dd></div>
-  <div><dt>Súkromie</dt><dd>V prehľadoch výdavkov a bytov neuvádzame mená súkromných osôb. Stránka nepoužíva cookies. Návštevnosť meriame nástrojom GoatCounter, bez cookies a bez sledovania jednotlivých osôb.</dd></div>
+  <div><dt>Súkromie</dt><dd>V prehľadoch výdavkov, rozpočtu a bytov neuvádzame mená súkromných osôb. Stránka nepoužíva cookies. Návštevnosť meriame nástrojom GoatCounter, bez cookies a bez sledovania jednotlivých osôb.</dd></div>
   <div><dt>Ako sa to počíta</dt><dd>Kód všetkých prehľadov je verejný na <a href="https://github.com/samosprava-v-datach">GitHube</a>.</dd></div>
   <div><dt>Našli ste chybu?</dt><dd>Napíšte na <a href="mailto:{CONTACT}">{CONTACT}</a> a pridajte odkaz na stránku, kde ste ju našli.</dd></div>
 </dl>
@@ -298,7 +325,7 @@ def main() -> None:
 </main>
 <footer class="site-foot"><div class="wrap">
 <b>Samospráva v dátach</b>
-<ul><li><a href="{VOTES}">Hlasovania v mestách a krajoch</a></li><li><a href="{SPENDING}">Výdavky mesta Trnava</a></li><li><a href="{SPENDING_BRATISLAVA}">Výdavky mesta Bratislava</a></li><li><a href="{TRNAVA}">Byty a obyvatelia Trnavy</a></li><li><a href="{BRATISLAVA}">Byty a obyvatelia Bratislavy</a></li></ul>
+<ul><li><a href="{VOTES}">Hlasovania v mestách a krajoch</a></li><li><a href="{SPENDING}">Výdavky mesta Trnava</a></li><li><a href="{BUDGET}">Rozpočet a dlh Trnavy</a></li><li><a href="{SPENDING_BRATISLAVA}">Výdavky mesta Bratislava</a></li><li><a href="{TRNAVA}">Byty a obyvatelia Trnavy</a></li><li><a href="{BRATISLAVA}">Byty a obyvatelia Bratislavy</a></li></ul>
 <p class="note">Neoficiálny projekt. Mestá ani kraje ho neprevádzkujú. Čísla na tejto stránke sme načítali {day(date.today().isoformat())}.</p>
 </div></footer>
 </body>
