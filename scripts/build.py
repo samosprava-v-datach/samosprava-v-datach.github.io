@@ -290,7 +290,7 @@ def main() -> None:
   <div id="zdroje"><dt>Odkiaľ sú údaje</dt><dd>Hlasovania zo záznamov, ktoré mestá a kraje zverejňujú na svojich stránkach. Výdavky a byty z <a href="https://egov.trnava.sk/default.aspx?NavigationState=1100:0:">otvorených dát mesta Trnava</a>, z <a href="https://www.crz.gov.sk/">Centrálneho registra zmlúv</a> a z <a href="https://data.bratislava.sk/">Open Data Bratislava</a>. Údaje o výdavkoch Bratislavy majú licenciu {NONCOMMERCIAL}, len na nekomerčné použitie. Ďalšie zdroje uvádza každý prehľad.</dd></div>
   <div><dt>Nie je to úradná stránka</dt><dd>Samospráva v dátach je neoficiálny projekt. Mestá ani kraje ho neprevádzkujú a za výpočty nezodpovedajú.</dd></div>
   <div><dt>Čo čísla nepovedia</dt><dd>Prečo je to tak. Poslanec mohol chýbať pre chorobu a nový byt môže byť prázdny. Každý prehľad preto opisuje, ako údaje čítať.</dd></div>
-  <div><dt>Súkromie</dt><dd>V prehľadoch výdavkov a bytov neuvádzame mená súkromných osôb.</dd></div>
+  <div><dt>Súkromie</dt><dd>V prehľadoch výdavkov a bytov neuvádzame mená súkromných osôb. Stránka nepoužíva cookies. Návštevnosť meriame nástrojom GoatCounter, bez cookies a bez sledovania jednotlivých osôb.</dd></div>
   <div><dt>Ako sa to počíta</dt><dd>Kód všetkých prehľadov je verejný na <a href="https://github.com/samosprava-v-datach">GitHube</a>.</dd></div>
   <div><dt>Našli ste chybu?</dt><dd>Napíšte na <a href="mailto:{CONTACT}">{CONTACT}</a> a pridajte odkaz na stránku, kde ste ju našli.</dd></div>
 </dl>
