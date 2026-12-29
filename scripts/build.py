@@ -36,13 +36,16 @@ AFTER_ZA = {
     "Kultúra a šport": "kultúru a šport",
     "Električky, trolejbusy a MHD": "električky, trolejbusy a MHD",
 }
+SPENDING_SITES = {"trnava": SPENDING, "bratislava": SPENDING_BRATISLAVA}
+# Cities with a page about the budget and a page about flats
+CAPITALS = ("banska-bystrica", "bratislava", "kosice", "nitra", "presov", "trencin", "trnava", "zilina")
 OTHER_SITES = {
-    "trnava": [(SPENDING, "Výdavky"), (BUDGET, "Rozpočet a dlh"), (TRNAVA, "Byty a obyvatelia")],
-    "bratislava": [
-        (SPENDING_BRATISLAVA, "Výdavky"),
-        (BUDGET_BRATISLAVA, "Rozpočet a dlh"),
-        (BRATISLAVA, "Byty a obyvatelia"),
-    ],
+    slug: [
+        *([(SPENDING_SITES[slug], "Výdavky")] if slug in SPENDING_SITES else []),
+        (f"{BUDGETS}{slug}/", "Rozpočet a dlh"),
+        (f"{CITIES_HOUSING}{slug}/", "Byty a obyvatelia"),
+    ]
+    for slug in CAPITALS
 }
 
 
@@ -232,7 +235,7 @@ def bratislava_housing(data: dict) -> str:
             few=True,
         ),
         f"Počet všetkých bytov v meste podľa sčítaní. "
-        f"V nadpise porovnávame sčítania z rokov {before['year']} a {after['year']}. Zdroj: Open Data Bratislava.",
+        f"V nadpise porovnávame sčítania z rokov {before['year']} a {after['year']}. Nie je to počet dokončených bytov. Zdroj: Štatistický úrad SR.",
         BRATISLAVA,
         "Byty a obyvatelia Bratislavy",
     )
@@ -341,7 +344,7 @@ def main() -> None:
 <section class="block"><div class="wrap">
 <h2>O projekte</h2>
 <dl class="about">
-  <div id="zdroje"><dt>Odkiaľ sú údaje</dt><dd>Hlasovania berieme zo záznamov, ktoré mestá a kraje zverejňujú na svojich stránkach. Údaje o výdavkoch a bytoch sú z <a href="https://egov.trnava.sk/default.aspx?NavigationState=1100:0:">otvorených dát mesta Trnava</a>, z <a href="https://www.crz.gov.sk/">Centrálneho registra zmlúv</a> a z <a href="https://data.bratislava.sk/">Open Data Bratislava</a>. Rozpočty a dlhy pochádzajú z <a href="https://www.registeruz.sk/">Registra účtovných závierok</a> a z dokumentov miest Trnava a Bratislava. Údaje o výdavkoch Bratislavy môžete použiť len nekomerčne, majú licenciu {NONCOMMERCIAL}. Ďalšie zdroje nájdete pri jednotlivých prehľadoch.</dd></div>
+  <div id="zdroje"><dt>Odkiaľ sú údaje</dt><dd>Hlasovania berieme zo záznamov, ktoré mestá a kraje zverejňujú na svojich stránkach. Údaje o výdavkoch sú z <a href="https://egov.trnava.sk/default.aspx?NavigationState=1100:0:">otvorených dát mesta Trnava</a>, z <a href="https://www.crz.gov.sk/">Centrálneho registra zmlúv</a> a z <a href="https://data.bratislava.sk/">Open Data Bratislava</a>. Údaje o bytoch a obyvateľoch sú najmä zo <a href="https://statdata.statistics.sk/">Štatistického úradu SR</a> a z otvorených dát miest. Rozpočty a dlhy pochádzajú z <a href="https://www.registeruz.sk/">Registra účtovných závierok</a> a z dokumentov miest. Údaje o výdavkoch Bratislavy môžete použiť len nekomerčne, majú licenciu {NONCOMMERCIAL}. Ďalšie zdroje nájdete pri jednotlivých prehľadoch.</dd></div>
   <div><dt>Neoficiálny projekt</dt><dd>Samosprávu v dátach neprevádzkujú mestá ani kraje a nezodpovedajú za naše výpočty.</dd></div>
   <div><dt>Čo z čísel nevyčítate</dt><dd>Čísla neukazujú príčiny. Poslanec mohol chýbať pre chorobu a nový byt môže byť prázdny. V každom prehľade preto vysvetľujeme, ako údaje čítať.</dd></div>
   <div><dt>Súkromie</dt><dd>V prehľadoch výdavkov, rozpočtov a bytov neuvádzame mená súkromných osôb. Stránka nepoužíva cookies. Návštevnosť meriame nástrojom GoatCounter, ktorý jednotlivých ľudí nesleduje.</dd></div>
@@ -352,7 +355,7 @@ def main() -> None:
 </main>
 <footer class="site-foot"><div class="wrap">
 <b>Samospráva v dátach</b>
-<ul><li><a href="{VOTES}">Hlasovania v mestách a krajoch</a></li><li><a href="{BUDGETS}">Rozpočty a dlhy miest</a></li><li><a href="{CITIES_HOUSING}">Byty a obyvatelia miest</a></li><li><a href="{SPENDING}">Výdavky mesta Trnava</a></li><li><a href="{BUDGET}">Rozpočet a dlh Trnavy</a></li><li><a href="{SPENDING_BRATISLAVA}">Výdavky mesta Bratislava</a></li><li><a href="{BUDGET_BRATISLAVA}">Rozpočet a dlh Bratislavy</a></li><li><a href="{TRNAVA}">Byty a obyvatelia Trnavy</a></li><li><a href="{BRATISLAVA}">Byty a obyvatelia Bratislavy</a></li></ul>
+<nav class="foot-links" aria-label="Ďalšie stránky"><div><b>Témy</b><ul><li><a href="{VOTES}">Hlasovania v mestách a krajoch</a></li><li><a href="{BUDGETS}">Rozpočty a dlhy miest</a></li><li><a href="{CITIES_HOUSING}">Byty a obyvatelia miest</a></li></ul></div><div><b>Mestá a kraje</b><ul><li><a href="#mesta">Nájdite svoje mesto alebo kraj</a></li><li><a href="{CITIES_HOUSING}porovnanie/">Porovnanie krajských miest</a></li></ul></div></nav>
 <p class="note">Neoficiálny projekt, ktorý neprevádzkujú mestá ani kraje. Čísla na tejto stránke sme načítali {day(date.today().isoformat())}.</p>
 </div></footer>
 </body>

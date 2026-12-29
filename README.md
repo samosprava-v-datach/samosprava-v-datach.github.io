@@ -24,7 +24,8 @@ Turn it on again in the Actions tab.
 ## Add a site
 
 Write a function that returns `finding(headline, chart, note, url, label)` and add it to
-`main()`, the footer and, for a city, to `OTHER_SITES`.
+`main()`. Add a new topic to the footer, and a site about one city to `SPENDING_SITES`. A city with pages
+about its budget and flats belongs to `CAPITALS`. The footer never lists cities.
 
 ## Design
 
