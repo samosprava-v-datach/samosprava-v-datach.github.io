@@ -306,7 +306,7 @@ def main() -> None:
 <section class="block" id="mesta"><div class="wrap">
 <h2>Nájdite svoje mesto alebo kraj</h2>
 {places(councils)}
-<p class="note">Účasť je podiel hlasovaní, do ktorých sa v rokoch {term} zapojil bežný poslanec. Ide o medián, čiže polovica poslancov mala účasť vyššiu a polovica nižšiu. Nemáme hlasovania zo 17. a 18. zasadnutia Nitrianskeho samosprávneho kraja a z 30. zasadnutia v Bratislave.</p>
+<p class="note">Účasť je podiel hlasovaní, do ktorých sa v rokoch {term} zapojil bežný poslanec. Ide o medián, čiže polovica poslancov mala účasť vyššiu a polovica nižšiu. Nemáme hlasovania z 30. zasadnutia v Bratislave.</p>
 </div></section>
 
 <section class="block"><div class="wrap">
