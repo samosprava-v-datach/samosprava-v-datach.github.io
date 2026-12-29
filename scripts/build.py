@@ -81,11 +81,12 @@ def day(iso: str) -> str:
     return f"{int(number)}.\u00a0{int(month)}.\u00a0{year}"
 
 
-def finding(headline: str, chart: str, note: str, url: str, label: str) -> str:
+def finding(headline: str, chart: str, note: str, url: str = "", label: str = "") -> str:
+    link = f'<a href="{url}">{label}</a>' if url else ""
     return f"""<article class="finding"><div class="wrap">
 <h2>{headline}</h2>
 {chart}
-<div class="foot"><p class="note">{note}</p><a href="{url}">{label}</a></div>
+<div class="foot"><p class="note">{note}</p>{link}</div>
 </div></article>
 """
 
@@ -119,36 +120,46 @@ def voting(cities: list[dict]) -> str:
     )
 
 
-def spending(url: str, city: str, accusative: str, source: str) -> tuple[str, str, str]:
-    """The finding, the total and its period, as the spending site states them."""
-    page = fetch(url)
-    lead = re.search(r'<p class="lead">(.+?) mesto dostalo faktúry za <strong>(.+?)</strong>', page)
-    pieces = [
-        (name, int(euros), short)
-        for name, euros, short in re.findall(
-            r'title="([^"]+): (\d+) € zo 100 €".*?<span class="short">(.+?)</span>', page
+def spending() -> tuple[str, str, str]:
+    """Where 100 € of the invoices go in each city, their total and its year, as the spending sites state them."""
+    strips, topics, totals, years = "", [], [], set()
+    for slug, url in SPENDING_SITES.items():
+        city, where = CAPITALS[slug]
+        page = fetch(url)
+        lead = re.search(r'<p class="lead">(.+?) mesto dostalo faktúry za <strong>(([\d,]+)\smil\.\s€)</strong>', page)
+        pieces = [
+            (name, int(euros), short)
+            for name, euros, short in re.findall(
+                r'title="([^"]+): (\d+) € zo 100 €".*?<span class="short">(.+?)</span>', page
+            )
+        ]
+        require(bool(lead) and len(pieces) >= 6, f"the spending site of {city} has a different form")
+        require(max(pieces, key=lambda p: p[1])[0] != "Nezaradené", f"most invoices of {city} have no topic")
+        period, total, amount = lead.groups()
+        # A smaller piece has no room for its label.
+        named = [piece for piece in pieces if piece[0] != "Nezaradené" and piece[1] >= 5][:6]
+        rest = 100 - sum(euros for _, euros, _ in named)
+        parts = "".join(
+            f'<li style="flex:{euros}"><b>{euros}\u00a0€</b><span>{name if euros >= 10 else short}</span></li>'
+            for name, euros, short in [*named, ("Ostatné", rest, "Ostatné")]
         )
-    ]
-    require(bool(lead) and len(pieces) >= 6, f"the spending site of {city} has a different form")
-    period, total = lead.groups()
-    # A smaller piece has no room for its label.
-    named = [piece for piece in pieces if piece[0] != "Nezaradené" and piece[1] >= 5][:6]
-    require(max(pieces, key=lambda p: p[1])[0] != "Nezaradené", f"most invoices of {city} have no topic")
-    rest = 100 - sum(euros for _, euros, _ in named)
-    parts = "".join(
-        f'<li style="flex:{euros}"><b>{euros}\u00a0€</b><span>{name if euros >= 10 else short}</span></li>'
-        for name, euros, short in [*named, ("Ostatné", rest, "Ostatné")]
-    )
-    name, euros, _ = named[0]
-    topic = AFTER_ZA.get(name, name[0].lower() + name[1:])
+        strips += (
+            f'<h3 class="city"><a href="{url}">Výdavky mesta {city}</a> <span>{period}, spolu {total}</span></h3>'
+            f'<ul class="eu">{parts}</ul>'
+        )
+        name = named[0][0]
+        topics.append(f"v\u00a0{where} za {AFTER_ZA.get(name, name[0].lower() + name[1:])}")
+        totals.append(float(amount.replace(",", ".")))
+        years |= set(re.findall(r"\b20\d\d\b", period))
     html = finding(
-        f"Z každých 100\u00a0€ na faktúrach pre {accusative} je {euros}\u00a0€ za {topic}",
-        f'<ul class="eu">{parts}</ul>',
-        f"Faktúry {period[0].lower() + period[1:]}, spolu {total}. Tému sme odhadli podľa predmetu faktúry. {source}",
-        url,
-        f"Výdavky mesta {city}",
+        f"Najviac peňazí na faktúrach je {', '.join(topics)}",
+        strips,
+        "Každý pás je 100\u00a0€ z faktúr, ktoré mesto dostalo. Tému sme odhadli podľa predmetu faktúry. Každé mesto má vlastné členenie tém, "
+        "preto sa pásy nedajú porovnať položku po položke. Príspevok Bratislavy na prevádzku MHD medzi faktúrami takmer nie je. "
+        "Zdroj: otvorené dáta mesta Trnava a Mesto Bratislava - "
+        f'<a href="https://data.bratislava.sk/">https://data.bratislava.sk</a>, {NONCOMMERCIAL}, len na nekomerčné použitie.',
     )
-    return html, total, period
+    return html, f"{sum(totals):.1f}".replace(".", ",") + "\u00a0mil.\u00a0€", " a ".join(sorted(years))
 
 
 def budgets(comparison: dict) -> str:
@@ -242,16 +253,10 @@ def main() -> None:
     people = sum(c["summary"]["compare_councilors"] for c in councils)
     votes = sum(c["summary"]["compare_votes"] for c in councils)
 
-    money, total, period = spending(SPENDING, "Trnava", "Trnavu", "Zdroj: otvorené dáta mesta Trnava.")
-    money_bratislava, _, _ = spending(
-        SPENDING_BRATISLAVA, "Bratislava", "Bratislavu",
-        "Príspevok mesta na prevádzku MHD medzi nimi takmer nie je. Zdroj údajov: Mesto Bratislava - "
-        f'<a href="https://data.bratislava.sk/">https://data.bratislava.sk</a>, {NONCOMMERCIAL}, len na nekomerčné použitie.',
-    )
+    money, total, year = spending()
     findings = (
         voting([c for c in councils if c["level"] == "city"])
         + money
-        + money_bratislava
         + budgets(fetch_json(COMPARISON))
         + housing({slug: fetch_json(HOUSING.format(slug.replace("-", "_"))) for slug in CAPITALS})
     )
@@ -290,7 +295,7 @@ def main() -> None:
 <dl class="figures">
   <div><dt>poslancov v {len(councils)} mestských a krajských zastupiteľstvách</dt><dd>{num(people)}</dd></div>
   <div><dt>hlasovaní v rokoch {term}</dt><dd>{num(votes)}</dd></div>
-  <div><dt>na faktúrach, ktoré dostala Trnava {period[0].lower() + period[1:]}</dt><dd>{total}</dd></div>
+  <div><dt>na faktúrach, ktoré dostali Trnava a Bratislava v\u00a0roku\u00a0{year}</dt><dd>{total}</dd></div>
 </dl>
 </div>
 
