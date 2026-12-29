@@ -18,13 +18,9 @@ SPENDING = f"{HOME}trnava-crzp/"
 SPENDING_BRATISLAVA = f"{HOME}bratislava-crzp/"
 NONCOMMERCIAL = '<a href="https://creativecommons.org/licenses/by-nc/4.0/deed.sk">CC BY-NC 4.0</a>'
 CITIES_HOUSING = f"{HOME}byvanie/"
-TRNAVA = f"{CITIES_HOUSING}trnava/"
-BRATISLAVA = f"{CITIES_HOUSING}bratislava/"
 BUDGETS = f"{HOME}rozpocty/"
-BUDGET = f"{BUDGETS}trnava/"
-BUDGET_BRATISLAVA = f"{BUDGETS}bratislava/"
-FINANCE = "https://raw.githubusercontent.com/samosprava-v-datach/rozpocty/main/cities/{}/finance.json"
-HOUSING = "https://raw.githubusercontent.com/samosprava-v-datach/byvanie/main/cities/{}/housing.json"
+COMPARISON = "https://raw.githubusercontent.com/samosprava-v-datach/rozpocty/main/data/comparison.json"
+HOUSING = "https://raw.githubusercontent.com/samosprava-v-datach/byvanie/main/cities/{}/homes.json"
 CONTACT = "samosprava.data.opravy@gmail.com"
 
 # "39 € za …": topics of the spending site whose form changes after "za"
@@ -36,13 +32,25 @@ AFTER_ZA = {
     "Kultúra a šport": "kultúru a šport",
     "Električky, trolejbusy a MHD": "električky, trolejbusy a MHD",
 }
+SPENDING_SITES = {"trnava": SPENDING, "bratislava": SPENDING_BRATISLAVA}
+# Cities with a page about the budget and a page about flats
+CAPITALS = {  # name, and its form after "v"
+    "banska-bystrica": ("Banská Bystrica", "Banskej Bystrici"),
+    "bratislava": ("Bratislava", "Bratislave"),
+    "kosice": ("Košice", "Košiciach"),
+    "nitra": ("Nitra", "Nitre"),
+    "presov": ("Prešov", "Prešove"),
+    "trencin": ("Trenčín", "Trenčíne"),
+    "trnava": ("Trnava", "Trnave"),
+    "zilina": ("Žilina", "Žiline"),
+}
 OTHER_SITES = {
-    "trnava": [(SPENDING, "Výdavky"), (BUDGET, "Rozpočet a dlh"), (TRNAVA, "Byty a obyvatelia")],
-    "bratislava": [
-        (SPENDING_BRATISLAVA, "Výdavky"),
-        (BUDGET_BRATISLAVA, "Rozpočet a dlh"),
-        (BRATISLAVA, "Byty a obyvatelia"),
-    ],
+    slug: [
+        *([(SPENDING_SITES[slug], "Výdavky")] if slug in SPENDING_SITES else []),
+        (f"{BUDGETS}{slug}/", "Rozpočet a dlh"),
+        (f"{CITIES_HOUSING}{slug}/", "Byty a obyvatelia"),
+    ]
+    for slug in CAPITALS
 }
 
 
@@ -73,168 +81,140 @@ def day(iso: str) -> str:
     return f"{int(number)}.\u00a0{int(month)}.\u00a0{year}"
 
 
-def finding(headline: str, chart: str, note: str, url: str, label: str) -> str:
+def finding(headline: str, chart: str, note: str, url: str = "", label: str = "") -> str:
+    link = f'<a href="{url}">{label}</a>' if url else ""
     return f"""<article class="finding"><div class="wrap">
 <h2>{headline}</h2>
 {chart}
-<div class="foot"><p class="note">{note}</p><a href="{url}">{label}</a></div>
+<div class="foot"><p class="note">{note}</p>{link}</div>
 </div></article>
 """
 
 
-def columns(bars: list[tuple[str, float, bool]], label: str, few: bool = False, show=num) -> str:
-    """Bars of (label, value, incomplete year)."""
-    top = max(value for _, value, _ in bars)
-    items = "".join(
-        f'<li{" class=part" if part else ""}><b>{show(value)}</b>'
-        f'<i style="height:{value / top * 190:.0f}px"></i><span>{name}</span></li>'
-        for name, value, part in bars
-    )
-    return f'<ol class="cols{" few" if few else ""}" role="img" aria-label="{escape(label)}">{items}</ol>'
-
-
-def voting(trnava: dict) -> str:
-    slug, term = trnava["slug"], trnava["summary"]["compare_term_id"]
-    overview = fetch_json(f"{VOTES}assets/data/{slug}/terms/{term}/overview_full_abs0n.json")
-    people = sorted(overview["councilors"], key=lambda c: c["participation_rate"])
-    typical = trnava["summary"]["median_participation"] * 100
-    stacks: dict[int, int] = {}
-    dots = ""
-    for person in people:
-        rate = person["participation_rate"] * 100
-        place = min(int(rate // 2) * 2 + 1, 99)
-        level = stacks.get(place, 0)
-        stacks[place] = level + 1
-        title = escape(f"{person['councilor_name']}: {rate:.0f} %")
-        dots += f'<i style="left:{place}%;bottom:{level * 1.5}em" title="{title}"></i>'
-    axis = "".join(
-        f'<span style="left:{x}%">{x}{" %" if x == 100 else ""}</span>' for x in range(0, 101, 20)
-    )
-    low, high = (round(p["participation_rate"] * 100) for p in (people[0], people[-1]))
-    label = f"Účasť {len(people)} poslancov Trnavy od {low} do {high} %, medián je {typical:.0f} %"
-    chart = (
-        f'<div class="dots" role="img" aria-label="{label}">'
-        f'<div class="pl" style="height:{max(stacks.values()) * 1.5 + 0.4:.1f}em">{dots}'
-        f'<em style="left:{typical:.1f}%"></em></div><div class="ax">{axis}</div></div>'
-    )
+def voting(cities: list[dict]) -> str:
+    """How often the councillors of the regional capitals vote, a dot for each of them."""
+    require({c["slug"] for c in cities} == set(CAPITALS), "the votes are from other cities")
+    cities = sorted(cities, key=lambda c: -c["summary"]["median_participation"])
+    term = cities[0]["summary"]["compare_term_id"]
+    rows = ""
+    for city in cities:
+        slug, typical = city["slug"], city["summary"]["median_participation"] * 100
+        people = fetch_json(f"{VOTES}assets/data/{slug}/terms/{term}/overview_full_abs0n.json")["councilors"]
+        require(len(people) == city["summary"]["compare_councilors"], f"the councillors of {slug} do not agree with the summary")
+        dots = "".join(f'<i style="left:{person["participation_rate"] * 100:.1f}%"></i>' for person in people)
+        rows += (
+            f'<tr><th scope="row"><a href="{VOTES}?city={slug}&amp;term={term}">{escape(city["name"])}</a></th>'
+            f'<td class="plot strip" aria-hidden="true"><span style="--zero:0%">{dots}<em style="left:{typical:.1f}%"></em></span></td>'
+            f"<td>{len(people)}</td><td>{typical:.0f}\u00a0%</td></tr>"
+        )
+    low, high = (round(c["summary"]["median_participation"] * 100) for c in (cities[-1], cities[0]))
+    require(low < high, "the councils of all cities vote equally often")
     return finding(
-        f"Bežný trnavský poslanec sa zapojí do {typical:.0f} zo 100 hlasovaní",
-        chart,
-        f"Každý bod je jeden poslanec mestského zastupiteľstva v rokoch {term.replace('-', ' až ')}. Čiara označuje "
-        "medián: polovica poslancov má účasť vyššiu, polovica nižšiu. Zdroj: záznamy o hlasovaní mesta Trnava.",
+        f"Bežný poslanec krajského mesta sa zapojí do {low} až {high} zo 100 hlasovaní",
+        '<table class="twin"><thead><tr><th>Mesto</th><td class="plot scale" aria-hidden="true"><b>0\u00a0%</b><b>100\u00a0%</b></td><th>Poslanci</th><th>Bežná účasť</th></tr></thead>'
+        f"<tbody>{rows}</tbody></table>",
+        f"Každý bod je jeden poslanec mestského zastupiteľstva v rokoch {term.replace('-', ' až ')}. Čiara označuje bežnú účasť, čiže medián: polovica "
+        "poslancov má účasť vyššiu, polovica nižšiu. Ako neúčasť rátame aj to, keď bol poslanec v sále a nehlasoval. Zdroj: záznamy o hlasovaní miest.",
         VOTES,
         "Hlasovania v mestách a krajoch",
     )
 
 
-def spending(url: str, city: str, accusative: str, source: str) -> tuple[str, str, str]:
-    """The finding, the total and its period, as the spending site states them."""
-    page = fetch(url)
-    lead = re.search(r'<p class="lead">(.+?) mesto dostalo faktúry za <strong>(.+?)</strong>', page)
-    pieces = [
-        (name, int(euros), short)
-        for name, euros, short in re.findall(
-            r'title="([^"]+): (\d+) € zo 100 €".*?<span class="short">(.+?)</span>', page
+def spending() -> tuple[str, str, str]:
+    """Where 100 € of the invoices go in each city, their total and its year, as the spending sites state them."""
+    strips, topics, totals, years = "", [], [], set()
+    for slug, url in SPENDING_SITES.items():
+        city, where = CAPITALS[slug]
+        page = fetch(url)
+        lead = re.search(r'<p class="lead">(.+?) mesto dostalo faktúry za <strong>(([\d,]+)\smil\.\s€)</strong>', page)
+        pieces = [
+            (name, int(euros), short)
+            for name, euros, short in re.findall(
+                r'title="([^"]+): (\d+) € zo 100 €".*?<span class="short">(.+?)</span>', page
+            )
+        ]
+        require(bool(lead) and len(pieces) >= 6, f"the spending site of {city} has a different form")
+        require(max(pieces, key=lambda p: p[1])[0] != "Nezaradené", f"most invoices of {city} have no topic")
+        period, total, amount = lead.groups()
+        loaded = re.search(r"<tr>(?:(?!</tr>).)*?[Ff]aktúry(?:(?!</tr>).)*?(\d+\.\s\d+\.\s\d{4})", fetch(f"{url}metodika/"), re.S)
+        require(bool(loaded), f"the methodology of {city} does not say when the invoices were loaded")
+        # A smaller piece has no room for its label.
+        named = [piece for piece in pieces if piece[0] != "Nezaradené" and piece[1] >= 5][:6]
+        rest = 100 - sum(euros for _, euros, _ in named)
+        parts = "".join(
+            f'<li style="flex:{euros}"><b>{euros}\u00a0€</b><span>{name if euros >= 10 else short}</span></li>'
+            for name, euros, short in [*named, ("Ostatné", rest, "Ostatné")]
         )
-    ]
-    require(bool(lead) and len(pieces) >= 6, f"the spending site of {city} has a different form")
-    period, total = lead.groups()
-    # A smaller piece has no room for its label.
-    named = [piece for piece in pieces if piece[0] != "Nezaradené" and piece[1] >= 5][:6]
-    require(max(pieces, key=lambda p: p[1])[0] != "Nezaradené", f"most invoices of {city} have no topic")
-    rest = 100 - sum(euros for _, euros, _ in named)
-    parts = "".join(
-        f'<li style="flex:{euros}"><b>{euros}\u00a0€</b><span>{name if euros >= 10 else short}</span></li>'
-        for name, euros, short in [*named, ("Ostatné", rest, "Ostatné")]
-    )
-    name, euros, _ = named[0]
-    topic = AFTER_ZA.get(name, name[0].lower() + name[1:])
+        strips += (
+            f'<h3 class="city"><a href="{url}">Výdavky mesta {city}</a> <span>{period}, spolu {total}, údaje z {loaded[1]}</span></h3>'
+            f'<ul class="eu">{parts}</ul>'
+        )
+        name = named[0][0]
+        topics.append(f"v\u00a0{where} za {AFTER_ZA.get(name, name[0].lower() + name[1:])}")
+        totals.append(float(amount.replace(",", ".")))
+        years |= set(re.findall(r"\b20\d\d\b", period))
     html = finding(
-        f"Z každých 100\u00a0€ na faktúrach pre {accusative} je {euros}\u00a0€ za {topic}",
-        f'<ul class="eu">{parts}</ul>',
-        f"Faktúry {period[0].lower() + period[1:]}, spolu {total}. Tému sme odhadli podľa predmetu faktúry. {source}",
-        url,
-        f"Výdavky mesta {city}",
+        f"Najviac peňazí na faktúrach je {', '.join(topics)}",
+        strips,
+        "Každý pás je 100\u00a0€ z faktúr, ktoré mesto dostalo. Mestá dopĺňajú faktúry aj spätne, preto sa súčty môžu ešte zvýšiť. Tému sme odhadli podľa predmetu faktúry. Každé mesto má vlastné členenie tém, "
+        "preto sa pásy nedajú porovnať položku po položke. Príspevok Bratislavy na prevádzku MHD medzi faktúrami takmer nie je. "
+        "Zdroj: otvorené dáta mesta Trnava a Mesto Bratislava - "
+        f'<a href="https://data.bratislava.sk/">https://data.bratislava.sk</a>, {NONCOMMERCIAL}, len na nekomerčné použitie.',
     )
-    return html, total, period
+    return html, f"{sum(totals):.1f}".replace(".", ",") + "\u00a0mil.\u00a0€", " a ".join(sorted(years))
 
 
-def trnava_budget(data: dict) -> str:
-    years = data["individual"]
-    last = years[-1]
-    lowest = min(years, key=lambda y: y["bank_loans"])
-    require(last["bank_loans"] > 3 * lowest["bank_loans"], "the bank loans of Trnava are no longer three times the lowest")
+def budgets(comparison: dict) -> str:
+    """Debt of all regional capitals as a share of what they receive in a year."""
+    cities, year = sorted(comparison["peers"]["cities"], key=lambda c: -c["debt_pct"]), comparison["peers"]["year"]
+    require({c["slug"] for c in cities} == set(CAPITALS), "the comparison of budgets has other cities")
+    top = cities[0]["debt_pct"]
+    require(top > cities[1]["debt_pct"] and cities[-1]["debt_pct"] < cities[-2]["debt_pct"], "two cities share the highest or the lowest debt")
+    rows = "".join(
+        f'<tr><th scope="row"><a href="{BUDGETS}{c["slug"]}/">{c["name"]}</a></th>'
+        f'<td class="plot" aria-hidden="true"><span style="--zero:0%"><i class="debt" style="left:0;width:{c["debt_pct"] / top * 100:.1f}%"></i></span></td>'
+        f'<td>{millions(c["debt"])}</td><td>{str(c["debt_pct"]).replace(".", ",")}\u00a0%</td></tr>'
+        for c in cities
+    )
     return finding(
-        f"Trnava dlhuje bankám viac ako trojnásobok sumy z roku {lowest['year']}",
-        columns(
-            [(f"{y['year'] % 100:02}", y["bank_loans"], False) for y in years],
-            f"Bankové úvery mesta Trnava na konci roka v miliónoch eur, {years[0]['year']} až {last['year']}",
-            show=millions,
-        ),
-        f"Bankové úvery mesta na konci roka v miliónoch eur. "
-        f"Koncom roka {last['year']} pripadalo na jedného prihláseného obyvateľa {num(round(last['debt_per_capita']))}\u00a0€. "
+        f"V pomere k výnosom dlhuje z krajských miest najviac {cities[0]['name']}, najmenej {cities[-1]['name']}",
+        '<table class="twin"><thead><tr><th>Mesto</th><td class="plot"></td><th>Dlh v mil.\u00a0€</th><th>K výnosom</th></tr></thead>'
+        f"<tbody>{rows}</tbody></table>",
+        f"Bankové úvery a pôžičky od štátu na konci roka {year}, bez úverov zo Štátneho fondu rozvoja bývania a z Environmentálneho fondu. "
+        "Porovnávame ich s výnosmi mesta za celý rok, bez rezerv a opravných položiek. Dlh a ukazovateľ podľa zákona sú na stránkach miest a môžu sa líšiť. "
+        "Bratislava a Košice odovzdávajú časť daní mestským častiam, preto sa s ostatnými mestami dajú porovnať iba približne. "
         "Zdroj: Register účtovných závierok.",
-        BUDGET,
-        "Rozpočet a dlh Trnavy",
+        BUDGETS,
+        "Rozpočty a dlhy miest",
     )
 
 
-def bratislava_budget(data: dict) -> str:
-    years = data["individual"]
-    first, last = years[0], years[-1]
-    require(2 <= last["debt"] / first["debt"] < 3, "the debt of Bratislava is no longer twice the first year")
-    return finding(
-        f"Dlh Bratislavy sa od roku {first['year']} zdvojnásobil",
-        columns(
-            [(f"{y['year'] % 100:02}", y["debt"], False) for y in years],
-            f"Dlh hlavného mesta na konci roka v miliónoch eur, {first['year']} až {last['year']}",
-            show=lambda euros: f"{euros / 1e6:.0f}",
-        ),
-        f"Dlh hlavného mesta na konci roka v miliónoch eur, bez mestských častí a mestských firiem. "
-        f"Koncom roka {last['year']} pripadalo na jedného prihláseného obyvateľa {num(round(last['debt_per_capita']))}\u00a0€. "
-        "Zdroj: záverečné účty mesta a Register účtovných závierok.",
-        BUDGET_BRATISLAVA,
-        "Rozpočet a dlh Bratislavy",
+def housing(cities: dict[str, dict]) -> str:
+    """Flats and residents of all regional capitals, by slug."""
+    change = lambda rows: (rows["2021"] - rows["2011"]) / rows["2011"] * 100
+    changes = sorted(((slug, change(d["flats"]), change(d["census"])) for slug, d in cities.items()), key=lambda row: -row[1])
+    require(min(flats for _, flats, _ in changes) > 0, "flats no longer rose in every regional capital")
+    grown = [CAPITALS[slug][1] for slug, _, people in changes if people > 0]
+    require(0 < len(grown) < len(changes) / 2, "residents no longer rose only in a few regional capitals")
+    values = [v for row in changes for v in row[1:]]
+    low, span = min(values), max(values) - min(values)
+    percent = lambda v: f"{'+' if v > 0 else '−'}{abs(v):.0f}\u00a0%"
+    bar = lambda v, name: f'<i class="{name}" style="left:{(min(v, 0) - low) / span * 100:.1f}%;width:{abs(v) / span * 100:.1f}%"></i>'
+    rows = "".join(
+        f'<tr><th scope="row"><a href="{CITIES_HOUSING}{slug}/">{CAPITALS[slug][0]}</a></th>'
+        f'<td class="plot" aria-hidden="true"><span style="--zero:{-low / span * 100:.1f}%">{bar(flats, "flats")}{bar(people, "people")}</span></td>'
+        f"<td>{percent(flats)}</td><td>{percent(people)}</td></tr>"
+        for slug, flats, people in changes
     )
-
-
-def trnava_housing(data: dict) -> str:
-    this_year = int(data["updated"][:4])
-    years = data["flats"]["years"]
-    residents = {row["year"]: row["residents"] for row in data["population"]}
-    last = this_year - 1
-    lost = residents[last - 10] - residents[last]
-    require(lost > 0, "Trnava no longer loses registered residents")
-    unfinished = f"Rok {this_year} ešte nie je úplný. " if years[-1]["year"] == this_year else ""
+    where = " a ".join(filter(None, (", ".join(grown[:-1]), grown[-1])))
     return finding(
-        "V Trnave pribúdajú byty, no ubúda prihlásených obyvateľov",
-        columns(
-            [(f"{y['year'] % 100:02}", y["bd"], y["year"] == this_year) for y in years],
-            f"Dokončené byty v bytových domoch v Trnave podľa rokov, {years[0]['year']} až {years[-1]['year']}",
-        ),
-        f"Počet dokončených bytov v bytových domoch podľa rokov. {unfinished}"
-        f"Prihlásených obyvateľov bolo na konci roka {last} o {num(lost)} menej ako na konci roka {last - 10}. "
-        "Zdroj: otvorené dáta mesta Trnava.",
-        TRNAVA,
-        "Byty a obyvatelia Trnavy",
-    )
-
-
-def bratislava_housing(data: dict) -> str:
-    stock = data["housing_stock"]
-    before, after = stock[-2], stock[-1]
-    require(after["year"] - before["year"] == 10, "the last two censuses are not ten years apart")
-    return finding(
-        f"V Bratislave pribudlo za desať rokov {num(after['flats'] - before['flats'])} bytov",
-        columns(
-            [(str(s["year"]), s["flats"], False) for s in stock],
-            "Počet bytov v Bratislave podľa sčítaní",
-            few=True,
-        ),
-        f"Počet všetkých bytov v meste podľa sčítaní. "
-        f"V nadpise porovnávame sčítania z rokov {before['year']} a {after['year']}. Zdroj: Open Data Bratislava.",
-        BRATISLAVA,
-        "Byty a obyvatelia Bratislavy",
+        f"Bytov pribudlo vo všetkých krajských mestách, obyvateľov len v {where}",
+        '<table class="twin"><thead><tr><th>Mesto</th><td class="plot"></td><th class="flats">Byty</th><th class="people">Obyvatelia</th></tr></thead>'
+        f"<tbody>{rows}</tbody></table>",
+        "Zmena medzi sčítaniami v rokoch 2011 a 2021. Počítame všetky byty a obyvateľov s trvalým pobytom. "
+        "Rozdiel medzi sčítaniami nie je počet dokončených bytov. Zdroj: Štatistický úrad SR.",
+        f"{CITIES_HOUSING}porovnanie/",
+        "Porovnanie krajských miest",
     )
 
 
@@ -273,24 +253,15 @@ def main() -> None:
     terms = {c["summary"]["compare_term_id"] for c in councils}
     require(len(terms) == 1, f"councils are compared over different terms: {sorted(terms)}")
     term = terms.pop().replace("-", " až ")
-    trnava = next(c for c in councils if c["slug"] == "trnava")
     people = sum(c["summary"]["compare_councilors"] for c in councils)
     votes = sum(c["summary"]["compare_votes"] for c in councils)
 
-    money, total, period = spending(SPENDING, "Trnava", "Trnavu", "Zdroj: otvorené dáta mesta Trnava.")
-    money_bratislava, _, _ = spending(
-        SPENDING_BRATISLAVA, "Bratislava", "Bratislavu",
-        "Príspevok mesta na prevádzku MHD medzi nimi takmer nie je. Zdroj údajov: Mesto Bratislava - "
-        f'<a href="https://data.bratislava.sk/">https://data.bratislava.sk</a>, {NONCOMMERCIAL}, len na nekomerčné použitie.',
-    )
+    money, total, year = spending()
     findings = (
-        voting(trnava)
+        voting([c for c in councils if c["level"] == "city"])
         + money
-        + money_bratislava
-        + trnava_budget(fetch_json(FINANCE.format("trnava")))
-        + bratislava_budget(fetch_json(FINANCE.format("bratislava")))
-        + trnava_housing(fetch_json(HOUSING.format("trnava")))
-        + bratislava_housing(fetch_json(HOUSING.format("bratislava")))
+        + budgets(fetch_json(COMPARISON))
+        + housing({slug: fetch_json(HOUSING.format(slug.replace("-", "_"))) for slug in CAPITALS})
     )
     description = (
         "Ako hlasujú poslanci, na čo mestá míňajú, koľko dlhujú a koľko bytov v nich pribúda. "
@@ -325,9 +296,9 @@ def main() -> None:
 <p class="lead">Z verejných záznamov zisťujeme, ako hlasujú poslanci, na čo mestá míňajú, koľko dlhujú a koľko bytov v nich pribúda. Pri každom grafe je odkaz na podrobné údaje, takže si čísla môžete overiť.</p>
 <p class="lead"><a href="#mesta">Nájdite svoje mesto alebo kraj</a></p>
 <dl class="figures">
-  <div><dt>poslancov v {len(councils)} mestských a krajských zastupiteľstvách</dt><dd>{num(people)}</dd></div>
-  <div><dt>hlasovaní v rokoch {term}</dt><dd>{num(votes)}</dd></div>
-  <div><dt>na faktúrach, ktoré dostala Trnava {period[0].lower() + period[1:]}</dt><dd>{total}</dd></div>
+  <div><dt>poslancov v {len(councils)} mestských a krajských zastupiteľstvách (kto sedel v dvoch, je tu dvakrát)</dt><dd>{num(people)}</dd></div>
+  <div><dt>hlasovaní z volebného obdobia {term}, ktoré sme zozbierali</dt><dd>{num(votes)}</dd></div>
+  <div><dt>na faktúrach, ktoré dostali Trnava a Bratislava v\u00a0roku\u00a0{year}</dt><dd>{total}</dd></div>
 </dl>
 </div>
 
@@ -335,13 +306,13 @@ def main() -> None:
 <section class="block" id="mesta"><div class="wrap">
 <h2>Nájdite svoje mesto alebo kraj</h2>
 {places(councils)}
-<p class="note">Účasť je podiel hlasovaní, do ktorých sa v rokoch {term} zapojil bežný poslanec. Ide o medián, čiže polovica poslancov mala účasť vyššiu a polovica nižšiu.</p>
+<p class="note">Účasť je podiel hlasovaní, do ktorých sa v rokoch {term} zapojil bežný poslanec. Ide o medián, čiže polovica poslancov mala účasť vyššiu a polovica nižšiu. Nemáme hlasovania zo 17. a 18. zasadnutia Nitrianskeho samosprávneho kraja a z 30. zasadnutia v Bratislave.</p>
 </div></section>
 
 <section class="block"><div class="wrap">
 <h2>O projekte</h2>
 <dl class="about">
-  <div id="zdroje"><dt>Odkiaľ sú údaje</dt><dd>Hlasovania berieme zo záznamov, ktoré mestá a kraje zverejňujú na svojich stránkach. Údaje o výdavkoch a bytoch sú z <a href="https://egov.trnava.sk/default.aspx?NavigationState=1100:0:">otvorených dát mesta Trnava</a>, z <a href="https://www.crz.gov.sk/">Centrálneho registra zmlúv</a> a z <a href="https://data.bratislava.sk/">Open Data Bratislava</a>. Rozpočty a dlhy pochádzajú z <a href="https://www.registeruz.sk/">Registra účtovných závierok</a> a z dokumentov miest Trnava a Bratislava. Údaje o výdavkoch Bratislavy môžete použiť len nekomerčne, majú licenciu {NONCOMMERCIAL}. Ďalšie zdroje nájdete pri jednotlivých prehľadoch.</dd></div>
+  <div id="zdroje"><dt>Odkiaľ sú údaje</dt><dd>Hlasovania berieme zo záznamov, ktoré mestá a kraje zverejňujú na svojich stránkach. Údaje o výdavkoch sú z <a href="https://egov.trnava.sk/default.aspx?NavigationState=1100:0:">otvorených dát mesta Trnava</a>, z <a href="https://www.crz.gov.sk/">Centrálneho registra zmlúv</a> a z <a href="https://data.bratislava.sk/">Open Data Bratislava</a>. Údaje o bytoch a obyvateľoch sú najmä zo <a href="https://statdata.statistics.sk/">Štatistického úradu SR</a> a z otvorených dát miest. Rozpočty a dlhy pochádzajú z <a href="https://www.registeruz.sk/">Registra účtovných závierok</a> a z dokumentov miest. Údaje o výdavkoch Bratislavy môžete použiť len nekomerčne, majú licenciu {NONCOMMERCIAL}. Ďalšie zdroje nájdete pri jednotlivých prehľadoch.</dd></div>
   <div><dt>Neoficiálny projekt</dt><dd>Samosprávu v dátach neprevádzkujú mestá ani kraje a nezodpovedajú za naše výpočty.</dd></div>
   <div><dt>Čo z čísel nevyčítate</dt><dd>Čísla neukazujú príčiny. Poslanec mohol chýbať pre chorobu a nový byt môže byť prázdny. V každom prehľade preto vysvetľujeme, ako údaje čítať.</dd></div>
   <div><dt>Súkromie</dt><dd>V prehľadoch výdavkov, rozpočtov a bytov neuvádzame mená súkromných osôb. Stránka nepoužíva cookies. Návštevnosť meriame nástrojom GoatCounter, ktorý jednotlivých ľudí nesleduje.</dd></div>
@@ -352,7 +323,7 @@ def main() -> None:
 </main>
 <footer class="site-foot"><div class="wrap">
 <b>Samospráva v dátach</b>
-<ul><li><a href="{VOTES}">Hlasovania v mestách a krajoch</a></li><li><a href="{BUDGETS}">Rozpočty a dlhy miest</a></li><li><a href="{CITIES_HOUSING}">Byty a obyvatelia miest</a></li><li><a href="{SPENDING}">Výdavky mesta Trnava</a></li><li><a href="{BUDGET}">Rozpočet a dlh Trnavy</a></li><li><a href="{SPENDING_BRATISLAVA}">Výdavky mesta Bratislava</a></li><li><a href="{BUDGET_BRATISLAVA}">Rozpočet a dlh Bratislavy</a></li><li><a href="{TRNAVA}">Byty a obyvatelia Trnavy</a></li><li><a href="{BRATISLAVA}">Byty a obyvatelia Bratislavy</a></li></ul>
+<nav class="foot-links" aria-label="Ďalšie stránky"><div><b>Témy</b><ul><li><a href="{VOTES}">Hlasovania v mestách a krajoch</a></li><li><a href="{BUDGETS}">Rozpočty a dlhy miest</a></li><li><a href="{CITIES_HOUSING}">Byty a obyvatelia miest</a></li></ul></div><div><b>Mestá a kraje</b><ul><li><a href="#mesta">Nájdite svoje mesto alebo kraj</a></li><li><a href="{CITIES_HOUSING}porovnanie/">Porovnanie krajských miest</a></li></ul></div></nav>
 <p class="note">Neoficiálny projekt, ktorý neprevádzkujú mestá ani kraje. Čísla na tejto stránke sme načítali {day(date.today().isoformat())}.</p>
 </div></footer>
 </body>
