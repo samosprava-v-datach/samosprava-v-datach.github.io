@@ -136,6 +136,8 @@ def spending() -> tuple[str, str, str]:
         require(bool(lead) and len(pieces) >= 6, f"the spending site of {city} has a different form")
         require(max(pieces, key=lambda p: p[1])[0] != "Nezaradené", f"most invoices of {city} have no topic")
         period, total, amount = lead.groups()
+        loaded = re.search(r"<tr>(?:(?!</tr>).)*?[Ff]aktúry(?:(?!</tr>).)*?(\d+\.\s\d+\.\s\d{4})", fetch(f"{url}metodika/"), re.S)
+        require(bool(loaded), f"the methodology of {city} does not say when the invoices were loaded")
         # A smaller piece has no room for its label.
         named = [piece for piece in pieces if piece[0] != "Nezaradené" and piece[1] >= 5][:6]
         rest = 100 - sum(euros for _, euros, _ in named)
@@ -144,7 +146,7 @@ def spending() -> tuple[str, str, str]:
             for name, euros, short in [*named, ("Ostatné", rest, "Ostatné")]
         )
         strips += (
-            f'<h3 class="city"><a href="{url}">Výdavky mesta {city}</a> <span>{period}, spolu {total}</span></h3>'
+            f'<h3 class="city"><a href="{url}">Výdavky mesta {city}</a> <span>{period}, spolu {total}, údaje z {loaded[1]}</span></h3>'
             f'<ul class="eu">{parts}</ul>'
         )
         name = named[0][0]
@@ -154,7 +156,7 @@ def spending() -> tuple[str, str, str]:
     html = finding(
         f"Najviac peňazí na faktúrach je {', '.join(topics)}",
         strips,
-        "Každý pás je 100\u00a0€ z faktúr, ktoré mesto dostalo. Tému sme odhadli podľa predmetu faktúry. Každé mesto má vlastné členenie tém, "
+        "Každý pás je 100\u00a0€ z faktúr, ktoré mesto dostalo. Mestá dopĺňajú faktúry aj spätne, preto sa súčty môžu ešte zvýšiť. Tému sme odhadli podľa predmetu faktúry. Každé mesto má vlastné členenie tém, "
         "preto sa pásy nedajú porovnať položku po položke. Príspevok Bratislavy na prevádzku MHD medzi faktúrami takmer nie je. "
         "Zdroj: otvorené dáta mesta Trnava a Mesto Bratislava - "
         f'<a href="https://data.bratislava.sk/">https://data.bratislava.sk</a>, {NONCOMMERCIAL}, len na nekomerčné použitie.',
@@ -178,7 +180,8 @@ def budgets(comparison: dict) -> str:
         f"V pomere k výnosom dlhuje z krajských miest najviac {cities[0]['name']}, najmenej {cities[-1]['name']}",
         '<table class="twin"><thead><tr><th>Mesto</th><td class="plot"></td><th>Dlh v mil.\u00a0€</th><th>K výnosom</th></tr></thead>'
         f"<tbody>{rows}</tbody></table>",
-        f"Bankové úvery a pôžičky od štátu na konci roka {year} v pomere k výnosom mesta za celý rok. Nie je to ukazovateľ podľa zákona, ten je na stránkach miest. "
+        f"Bankové úvery a pôžičky od štátu na konci roka {year}, bez úverov zo Štátneho fondu rozvoja bývania a z Environmentálneho fondu. "
+        "Porovnávame ich s výnosmi mesta za celý rok, bez rezerv a opravných položiek. Dlh a ukazovateľ podľa zákona sú na stránkach miest a môžu sa líšiť. "
         "Bratislava a Košice odovzdávajú časť daní mestským častiam, preto sa s ostatnými mestami dajú porovnať iba približne. "
         "Zdroj: Register účtovných závierok.",
         BUDGETS,
@@ -293,8 +296,8 @@ def main() -> None:
 <p class="lead">Z verejných záznamov zisťujeme, ako hlasujú poslanci, na čo mestá míňajú, koľko dlhujú a koľko bytov v nich pribúda. Pri každom grafe je odkaz na podrobné údaje, takže si čísla môžete overiť.</p>
 <p class="lead"><a href="#mesta">Nájdite svoje mesto alebo kraj</a></p>
 <dl class="figures">
-  <div><dt>poslancov v {len(councils)} mestských a krajských zastupiteľstvách</dt><dd>{num(people)}</dd></div>
-  <div><dt>hlasovaní v rokoch {term}</dt><dd>{num(votes)}</dd></div>
+  <div><dt>poslancov v {len(councils)} mestských a krajských zastupiteľstvách (kto sedel v dvoch, je tu dvakrát)</dt><dd>{num(people)}</dd></div>
+  <div><dt>hlasovaní z volebného obdobia {term}, ktoré sme zozbierali</dt><dd>{num(votes)}</dd></div>
   <div><dt>na faktúrach, ktoré dostali Trnava a Bratislava v\u00a0roku\u00a0{year}</dt><dd>{total}</dd></div>
 </dl>
 </div>
@@ -303,7 +306,7 @@ def main() -> None:
 <section class="block" id="mesta"><div class="wrap">
 <h2>Nájdite svoje mesto alebo kraj</h2>
 {places(councils)}
-<p class="note">Účasť je podiel hlasovaní, do ktorých sa v rokoch {term} zapojil bežný poslanec. Ide o medián, čiže polovica poslancov mala účasť vyššiu a polovica nižšiu.</p>
+<p class="note">Účasť je podiel hlasovaní, do ktorých sa v rokoch {term} zapojil bežný poslanec. Ide o medián, čiže polovica poslancov mala účasť vyššiu a polovica nižšiu. Nemáme hlasovania zo 17. a 18. zasadnutia Nitrianskeho samosprávneho kraja a z 30. zasadnutia v Bratislave.</p>
 </div></section>
 
 <section class="block"><div class="wrap">
