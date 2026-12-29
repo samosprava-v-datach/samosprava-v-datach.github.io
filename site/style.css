@@ -8,7 +8,10 @@ dl, dd { margin: 0; }
 .figures div { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
 .figures dt { color: var(--muted); font-size: 16px; } .figures dd { font: 900 44px/1.15 var(--display); }
 
-.cols.few { gap: 12px; }
+.twin { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; } .twin :is(th, td) { padding: 7px 0 7px 18px; border-bottom: 1px solid var(--line); text-align: right; font-weight: 400; white-space: nowrap; } .twin th:first-child { padding-left: 0; text-align: left; } .twin tbody a { font-weight: 700; }
+.twin .plot { width: 60%; } .twin .plot span { display: block; position: relative; height: 26px; } .twin .plot span::before { content: ""; position: absolute; z-index: 1; left: var(--zero); inset-block: -7px; border-left: 2px solid var(--ink); }
+.twin i { position: absolute; height: 12px; } .twin i.flats { top: 0; background: var(--brand); } .twin i.people { bottom: 0; background: var(--t3); }
+.twin thead :is(th, td) { color: var(--muted); font-size: 15px; } .twin thead :is(.flats, .people)::before { content: ""; display: inline-block; width: 14px; height: 14px; margin-right: 7px; vertical-align: -2px; background: var(--brand); } .twin thead .people::before { background: var(--t3); }
 
 .block { border-top: 3px solid var(--ink); } .block > .wrap { padding-block: 30px 60px; } .block h2 { margin-bottom: 24px; }
 .places { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px 56px; align-items: start; margin-bottom: 20px; }
@@ -19,7 +22,7 @@ dl, dd { margin: 0; }
 @media (max-width: 760px) {
   .intro { padding-block: 14px 32px; } .lead { font-size: 18px; } .figures { grid-template-columns: 1fr; gap: 14px; }
   .block > .wrap { padding-block: 22px 40px; }
-  .cols.few { gap: 6px; } .cols.few b { display: inline; font-size: 13px; } .cols.few span { font-size: 13px; }
+  .twin .plot { width: 34%; } .twin :is(th, td) { padding-left: 10px; font-size: 16px; } .twin th:first-child { white-space: normal; } .twin thead :is(th, td) { font-size: 13px; } .twin thead :is(.flats, .people)::before { width: 10px; height: 10px; margin-right: 4px; vertical-align: 0; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 .finding .note a { font-size: inherit; font-weight: inherit; }

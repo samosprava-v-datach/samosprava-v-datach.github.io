@@ -18,13 +18,11 @@ SPENDING = f"{HOME}trnava-crzp/"
 SPENDING_BRATISLAVA = f"{HOME}bratislava-crzp/"
 NONCOMMERCIAL = '<a href="https://creativecommons.org/licenses/by-nc/4.0/deed.sk">CC BY-NC 4.0</a>'
 CITIES_HOUSING = f"{HOME}byvanie/"
-TRNAVA = f"{CITIES_HOUSING}trnava/"
-BRATISLAVA = f"{CITIES_HOUSING}bratislava/"
 BUDGETS = f"{HOME}rozpocty/"
 BUDGET = f"{BUDGETS}trnava/"
 BUDGET_BRATISLAVA = f"{BUDGETS}bratislava/"
 FINANCE = "https://raw.githubusercontent.com/samosprava-v-datach/rozpocty/main/cities/{}/finance.json"
-HOUSING = "https://raw.githubusercontent.com/samosprava-v-datach/byvanie/main/cities/{}/housing.json"
+HOUSING = "https://raw.githubusercontent.com/samosprava-v-datach/byvanie/main/cities/{}/homes.json"
 CONTACT = "samosprava.data.opravy@gmail.com"
 
 # "39 € za …": topics of the spending site whose form changes after "za"
@@ -38,7 +36,16 @@ AFTER_ZA = {
 }
 SPENDING_SITES = {"trnava": SPENDING, "bratislava": SPENDING_BRATISLAVA}
 # Cities with a page about the budget and a page about flats
-CAPITALS = ("banska-bystrica", "bratislava", "kosice", "nitra", "presov", "trencin", "trnava", "zilina")
+CAPITALS = {  # name, and its form after "v"
+    "banska-bystrica": ("Banská Bystrica", "Banskej Bystrici"),
+    "bratislava": ("Bratislava", "Bratislave"),
+    "kosice": ("Košice", "Košiciach"),
+    "nitra": ("Nitra", "Nitre"),
+    "presov": ("Prešov", "Prešove"),
+    "trencin": ("Trenčín", "Trenčíne"),
+    "trnava": ("Trnava", "Trnave"),
+    "zilina": ("Žilina", "Žiline"),
+}
 OTHER_SITES = {
     slug: [
         *([(SPENDING_SITES[slug], "Výdavky")] if slug in SPENDING_SITES else []),
@@ -85,7 +92,7 @@ def finding(headline: str, chart: str, note: str, url: str, label: str) -> str:
 """
 
 
-def columns(bars: list[tuple[str, float, bool]], label: str, few: bool = False, show=num) -> str:
+def columns(bars: list[tuple[str, float, bool]], label: str, show=num) -> str:
     """Bars of (label, value, incomplete year)."""
     top = max(value for _, value, _ in bars)
     items = "".join(
@@ -93,7 +100,7 @@ def columns(bars: list[tuple[str, float, bool]], label: str, few: bool = False, 
         f'<i style="height:{value / top * 190:.0f}px"></i><span>{name}</span></li>'
         for name, value, part in bars
     )
-    return f'<ol class="cols{" few" if few else ""}" role="img" aria-label="{escape(label)}">{items}</ol>'
+    return f'<ol class="cols" role="img" aria-label="{escape(label)}">{items}</ol>'
 
 
 def voting(trnava: dict) -> str:
@@ -201,43 +208,32 @@ def bratislava_budget(data: dict) -> str:
     )
 
 
-def trnava_housing(data: dict) -> str:
-    this_year = int(data["updated"][:4])
-    years = data["flats"]["years"]
-    residents = {row["year"]: row["residents"] for row in data["population"]}
-    last = this_year - 1
-    lost = residents[last - 10] - residents[last]
-    require(lost > 0, "Trnava no longer loses registered residents")
-    unfinished = f"Rok {this_year} ešte nie je úplný. " if years[-1]["year"] == this_year else ""
-    return finding(
-        "V Trnave pribúdajú byty, no ubúda prihlásených obyvateľov",
-        columns(
-            [(f"{y['year'] % 100:02}", y["bd"], y["year"] == this_year) for y in years],
-            f"Dokončené byty v bytových domoch v Trnave podľa rokov, {years[0]['year']} až {years[-1]['year']}",
-        ),
-        f"Počet dokončených bytov v bytových domoch podľa rokov. {unfinished}"
-        f"Prihlásených obyvateľov bolo na konci roka {last} o {num(lost)} menej ako na konci roka {last - 10}. "
-        "Zdroj: otvorené dáta mesta Trnava.",
-        TRNAVA,
-        "Byty a obyvatelia Trnavy",
+def housing(cities: dict[str, dict]) -> str:
+    """Flats and residents of all regional capitals, by slug."""
+    change = lambda rows: (rows["2021"] - rows["2011"]) / rows["2011"] * 100
+    changes = sorted(((slug, change(d["flats"]), change(d["census"])) for slug, d in cities.items()), key=lambda row: -row[1])
+    require(min(flats for _, flats, _ in changes) > 0, "flats no longer rose in every regional capital")
+    grown = [CAPITALS[slug][1] for slug, _, people in changes if people > 0]
+    require(0 < len(grown) < len(changes) / 2, "residents no longer rose only in a few regional capitals")
+    values = [v for row in changes for v in row[1:]]
+    low, span = min(values), max(values) - min(values)
+    percent = lambda v: f"{'+' if v > 0 else '−'}{abs(v):.0f}\u00a0%"
+    bar = lambda v, name: f'<i class="{name}" style="left:{(min(v, 0) - low) / span * 100:.1f}%;width:{abs(v) / span * 100:.1f}%"></i>'
+    rows = "".join(
+        f'<tr><th scope="row"><a href="{CITIES_HOUSING}{slug}/">{CAPITALS[slug][0]}</a></th>'
+        f'<td class="plot" aria-hidden="true"><span style="--zero:{-low / span * 100:.1f}%">{bar(flats, "flats")}{bar(people, "people")}</span></td>'
+        f"<td>{percent(flats)}</td><td>{percent(people)}</td></tr>"
+        for slug, flats, people in changes
     )
-
-
-def bratislava_housing(data: dict) -> str:
-    stock = data["housing_stock"]
-    before, after = stock[-2], stock[-1]
-    require(after["year"] - before["year"] == 10, "the last two censuses are not ten years apart")
+    where = " a ".join(filter(None, (", ".join(grown[:-1]), grown[-1])))
     return finding(
-        f"V Bratislave pribudlo za desať rokov {num(after['flats'] - before['flats'])} bytov",
-        columns(
-            [(str(s["year"]), s["flats"], False) for s in stock],
-            "Počet bytov v Bratislave podľa sčítaní",
-            few=True,
-        ),
-        f"Počet všetkých bytov v meste podľa sčítaní. "
-        f"V nadpise porovnávame sčítania z rokov {before['year']} a {after['year']}. Nie je to počet dokončených bytov. Zdroj: Štatistický úrad SR.",
-        BRATISLAVA,
-        "Byty a obyvatelia Bratislavy",
+        f"Bytov pribudlo vo všetkých krajských mestách, obyvateľov len v {where}",
+        '<table class="twin"><thead><tr><th>Mesto</th><td class="plot"></td><th class="flats">Byty</th><th class="people">Obyvatelia</th></tr></thead>'
+        f"<tbody>{rows}</tbody></table>",
+        "Zmena medzi sčítaniami v rokoch 2011 a 2021. Počítame všetky byty a obyvateľov s trvalým pobytom. "
+        "Rozdiel medzi sčítaniami nie je počet dokončených bytov. Zdroj: Štatistický úrad SR.",
+        f"{CITIES_HOUSING}porovnanie/",
+        "Porovnanie krajských miest",
     )
 
 
@@ -292,8 +288,7 @@ def main() -> None:
         + money_bratislava
         + trnava_budget(fetch_json(FINANCE.format("trnava")))
         + bratislava_budget(fetch_json(FINANCE.format("bratislava")))
-        + trnava_housing(fetch_json(HOUSING.format("trnava")))
-        + bratislava_housing(fetch_json(HOUSING.format("bratislava")))
+        + housing({slug: fetch_json(HOUSING.format(slug.replace("-", "_"))) for slug in CAPITALS})
     )
     description = (
         "Ako hlasujú poslanci, na čo mestá míňajú, koľko dlhujú a koľko bytov v nich pribúda. "
