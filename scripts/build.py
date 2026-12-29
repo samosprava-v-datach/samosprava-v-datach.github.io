@@ -19,9 +19,7 @@ SPENDING_BRATISLAVA = f"{HOME}bratislava-crzp/"
 NONCOMMERCIAL = '<a href="https://creativecommons.org/licenses/by-nc/4.0/deed.sk">CC BY-NC 4.0</a>'
 CITIES_HOUSING = f"{HOME}byvanie/"
 BUDGETS = f"{HOME}rozpocty/"
-BUDGET = f"{BUDGETS}trnava/"
-BUDGET_BRATISLAVA = f"{BUDGETS}bratislava/"
-FINANCE = "https://raw.githubusercontent.com/samosprava-v-datach/rozpocty/main/cities/{}/finance.json"
+COMPARISON = "https://raw.githubusercontent.com/samosprava-v-datach/rozpocty/main/data/comparison.json"
 HOUSING = "https://raw.githubusercontent.com/samosprava-v-datach/byvanie/main/cities/{}/homes.json"
 CONTACT = "samosprava.data.opravy@gmail.com"
 
@@ -92,17 +90,6 @@ def finding(headline: str, chart: str, note: str, url: str, label: str) -> str:
 """
 
 
-def columns(bars: list[tuple[str, float, bool]], label: str, show=num) -> str:
-    """Bars of (label, value, incomplete year)."""
-    top = max(value for _, value, _ in bars)
-    items = "".join(
-        f'<li{" class=part" if part else ""}><b>{show(value)}</b>'
-        f'<i style="height:{value / top * 190:.0f}px"></i><span>{name}</span></li>'
-        for name, value, part in bars
-    )
-    return f'<ol class="cols" role="img" aria-label="{escape(label)}">{items}</ol>'
-
-
 def voting(trnava: dict) -> str:
     slug, term = trnava["slug"], trnava["summary"]["compare_term_id"]
     overview = fetch_json(f"{VOTES}assets/data/{slug}/terms/{term}/overview_full_abs0n.json")
@@ -169,42 +156,27 @@ def spending(url: str, city: str, accusative: str, source: str) -> tuple[str, st
     return html, total, period
 
 
-def trnava_budget(data: dict) -> str:
-    years = data["individual"]
-    last = years[-1]
-    lowest = min(years, key=lambda y: y["bank_loans"])
-    require(last["bank_loans"] > 3 * lowest["bank_loans"], "the bank loans of Trnava are no longer three times the lowest")
-    return finding(
-        f"Trnava dlhuje bankám viac ako trojnásobok sumy z roku {lowest['year']}",
-        columns(
-            [(f"{y['year'] % 100:02}", y["bank_loans"], False) for y in years],
-            f"Bankové úvery mesta Trnava na konci roka v miliónoch eur, {years[0]['year']} až {last['year']}",
-            show=millions,
-        ),
-        f"Bankové úvery mesta na konci roka v miliónoch eur. "
-        f"Koncom roka {last['year']} pripadalo na jedného prihláseného obyvateľa {num(round(last['debt_per_capita']))}\u00a0€. "
-        "Zdroj: Register účtovných závierok.",
-        BUDGET,
-        "Rozpočet a dlh Trnavy",
+def budgets(comparison: dict) -> str:
+    """Debt of all regional capitals as a share of what they receive in a year."""
+    cities, year = sorted(comparison["peers"]["cities"], key=lambda c: -c["debt_pct"]), comparison["peers"]["year"]
+    require({c["slug"] for c in cities} == set(CAPITALS), "the comparison of budgets has other cities")
+    top = cities[0]["debt_pct"]
+    require(top > cities[1]["debt_pct"] and cities[-1]["debt_pct"] < cities[-2]["debt_pct"], "two cities share the highest or the lowest debt")
+    rows = "".join(
+        f'<tr><th scope="row"><a href="{BUDGETS}{c["slug"]}/">{c["name"]}</a></th>'
+        f'<td class="plot" aria-hidden="true"><span style="--zero:0%"><i class="debt" style="left:0;width:{c["debt_pct"] / top * 100:.1f}%"></i></span></td>'
+        f'<td>{millions(c["debt"])}</td><td>{str(c["debt_pct"]).replace(".", ",")}\u00a0%</td></tr>'
+        for c in cities
     )
-
-
-def bratislava_budget(data: dict) -> str:
-    years = data["individual"]
-    first, last = years[0], years[-1]
-    require(2 <= last["debt"] / first["debt"] < 3, "the debt of Bratislava is no longer twice the first year")
     return finding(
-        f"Dlh Bratislavy sa od roku {first['year']} zdvojnásobil",
-        columns(
-            [(f"{y['year'] % 100:02}", y["debt"], False) for y in years],
-            f"Dlh hlavného mesta na konci roka v miliónoch eur, {first['year']} až {last['year']}",
-            show=lambda euros: f"{euros / 1e6:.0f}",
-        ),
-        f"Dlh hlavného mesta na konci roka v miliónoch eur, bez mestských častí a mestských firiem. "
-        f"Koncom roka {last['year']} pripadalo na jedného prihláseného obyvateľa {num(round(last['debt_per_capita']))}\u00a0€. "
-        "Zdroj: záverečné účty mesta a Register účtovných závierok.",
-        BUDGET_BRATISLAVA,
-        "Rozpočet a dlh Bratislavy",
+        f"V pomere k výnosom dlhuje z krajských miest najviac {cities[0]['name']}, najmenej {cities[-1]['name']}",
+        '<table class="twin"><thead><tr><th>Mesto</th><td class="plot"></td><th>Dlh v mil.\u00a0€</th><th>K výnosom</th></tr></thead>'
+        f"<tbody>{rows}</tbody></table>",
+        f"Bankové úvery a pôžičky od štátu na konci roka {year} v pomere k výnosom mesta za celý rok. Nie je to ukazovateľ podľa zákona, ten je na stránkach miest. "
+        "Bratislava a Košice odovzdávajú časť daní mestským častiam, preto sa s ostatnými mestami dajú porovnať iba približne. "
+        "Zdroj: Register účtovných závierok.",
+        BUDGETS,
+        "Rozpočty a dlhy miest",
     )
 
 
@@ -286,8 +258,7 @@ def main() -> None:
         voting(trnava)
         + money
         + money_bratislava
-        + trnava_budget(fetch_json(FINANCE.format("trnava")))
-        + bratislava_budget(fetch_json(FINANCE.format("bratislava")))
+        + budgets(fetch_json(COMPARISON))
         + housing({slug: fetch_json(HOUSING.format(slug.replace("-", "_"))) for slug in CAPITALS})
     )
     description = (
