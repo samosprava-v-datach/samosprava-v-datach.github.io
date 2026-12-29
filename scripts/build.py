@@ -90,35 +90,30 @@ def finding(headline: str, chart: str, note: str, url: str, label: str) -> str:
 """
 
 
-def voting(trnava: dict) -> str:
-    slug, term = trnava["slug"], trnava["summary"]["compare_term_id"]
-    overview = fetch_json(f"{VOTES}assets/data/{slug}/terms/{term}/overview_full_abs0n.json")
-    people = sorted(overview["councilors"], key=lambda c: c["participation_rate"])
-    typical = trnava["summary"]["median_participation"] * 100
-    stacks: dict[int, int] = {}
-    dots = ""
-    for person in people:
-        rate = person["participation_rate"] * 100
-        place = min(int(rate // 2) * 2 + 1, 99)
-        level = stacks.get(place, 0)
-        stacks[place] = level + 1
-        title = escape(f"{person['councilor_name']}: {rate:.0f} %")
-        dots += f'<i style="left:{place}%;bottom:{level * 1.5}em" title="{title}"></i>'
-    axis = "".join(
-        f'<span style="left:{x}%">{x}{" %" if x == 100 else ""}</span>' for x in range(0, 101, 20)
-    )
-    low, high = (round(p["participation_rate"] * 100) for p in (people[0], people[-1]))
-    label = f"Účasť {len(people)} poslancov Trnavy od {low} do {high} %, medián je {typical:.0f} %"
-    chart = (
-        f'<div class="dots" role="img" aria-label="{label}">'
-        f'<div class="pl" style="height:{max(stacks.values()) * 1.5 + 0.4:.1f}em">{dots}'
-        f'<em style="left:{typical:.1f}%"></em></div><div class="ax">{axis}</div></div>'
-    )
+def voting(cities: list[dict]) -> str:
+    """How often the councillors of the regional capitals vote, a dot for each of them."""
+    require({c["slug"] for c in cities} == set(CAPITALS), "the votes are from other cities")
+    cities = sorted(cities, key=lambda c: -c["summary"]["median_participation"])
+    term = cities[0]["summary"]["compare_term_id"]
+    rows = ""
+    for city in cities:
+        slug, typical = city["slug"], city["summary"]["median_participation"] * 100
+        people = fetch_json(f"{VOTES}assets/data/{slug}/terms/{term}/overview_full_abs0n.json")["councilors"]
+        require(len(people) == city["summary"]["compare_councilors"], f"the councillors of {slug} do not agree with the summary")
+        dots = "".join(f'<i style="left:{person["participation_rate"] * 100:.1f}%"></i>' for person in people)
+        rows += (
+            f'<tr><th scope="row"><a href="{VOTES}?city={slug}&amp;term={term}">{escape(city["name"])}</a></th>'
+            f'<td class="plot strip" aria-hidden="true"><span style="--zero:0%">{dots}<em style="left:{typical:.1f}%"></em></span></td>'
+            f"<td>{len(people)}</td><td>{typical:.0f}\u00a0%</td></tr>"
+        )
+    low, high = (round(c["summary"]["median_participation"] * 100) for c in (cities[-1], cities[0]))
+    require(low < high, "the councils of all cities vote equally often")
     return finding(
-        f"Bežný trnavský poslanec sa zapojí do {typical:.0f} zo 100 hlasovaní",
-        chart,
-        f"Každý bod je jeden poslanec mestského zastupiteľstva v rokoch {term.replace('-', ' až ')}. Čiara označuje "
-        "medián: polovica poslancov má účasť vyššiu, polovica nižšiu. Zdroj: záznamy o hlasovaní mesta Trnava.",
+        f"Bežný poslanec krajského mesta sa zapojí do {low} až {high} zo 100 hlasovaní",
+        '<table class="twin"><thead><tr><th>Mesto</th><td class="plot scale" aria-hidden="true"><b>0\u00a0%</b><b>100\u00a0%</b></td><th>Poslanci</th><th>Bežná účasť</th></tr></thead>'
+        f"<tbody>{rows}</tbody></table>",
+        f"Každý bod je jeden poslanec mestského zastupiteľstva v rokoch {term.replace('-', ' až ')}. Čiara označuje bežnú účasť, čiže medián: polovica "
+        "poslancov má účasť vyššiu, polovica nižšiu. Ako neúčasť rátame aj to, keď bol poslanec v sále a nehlasoval. Zdroj: záznamy o hlasovaní miest.",
         VOTES,
         "Hlasovania v mestách a krajoch",
     )
@@ -244,7 +239,6 @@ def main() -> None:
     terms = {c["summary"]["compare_term_id"] for c in councils}
     require(len(terms) == 1, f"councils are compared over different terms: {sorted(terms)}")
     term = terms.pop().replace("-", " až ")
-    trnava = next(c for c in councils if c["slug"] == "trnava")
     people = sum(c["summary"]["compare_councilors"] for c in councils)
     votes = sum(c["summary"]["compare_votes"] for c in councils)
 
@@ -255,7 +249,7 @@ def main() -> None:
         f'<a href="https://data.bratislava.sk/">https://data.bratislava.sk</a>, {NONCOMMERCIAL}, len na nekomerčné použitie.',
     )
     findings = (
-        voting(trnava)
+        voting([c for c in councils if c["level"] == "city"])
         + money
         + money_bratislava
         + budgets(fetch_json(COMPARISON))
