@@ -18,6 +18,10 @@ The headlines are statements about the data. `build.py` stops when one is no lon
 true or a site changed its form, and the last published page stays online. Then change
 the headline or the reading of the data in `scripts/build.py`.
 
+All councils are shown for the same term. After an election the page keeps the previous term
+until every council has five sessions with votes in the new one, while the votes site moves
+each council on its own.
+
 GitHub turns the weekly build off after 60 days without a commit in this repository.
 Turn it on again in the Actions tab.
 
