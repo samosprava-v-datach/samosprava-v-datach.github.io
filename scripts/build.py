@@ -9,6 +9,7 @@ import re
 from datetime import date
 from html import escape
 from pathlib import Path
+from statistics import median
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -89,6 +90,28 @@ def finding(headline: str, chart: str, note: str, url: str = "", label: str = ""
 <div class="foot"><p class="note">{note}</p>{link}</div>
 </div></article>
 """
+
+
+def over_common_term(councils: list[dict]) -> list[dict]:
+    """Give all councils the numbers of the same term, the newest that every one of them reached.
+
+    The votes site moves a council to the new term after its fifth session. That happens at
+    different times, and the councils here are compared with each other.
+    """
+    term = min(c["summary"]["compare_term_id"] for c in councils)
+    result = []
+    for council in councils:
+        summary = council["summary"]
+        if summary["compare_term_id"] != term:
+            overview = fetch_json(f"{VOTES}assets/data/{council['slug']}/terms/{term}/overview_full_abs0n.json")
+            summary = summary | {
+                "compare_term_id": term,
+                "compare_votes": overview["total_votes_in_window"],
+                "compare_councilors": len(overview["councilors"]),
+                "median_participation": median(c["participation_rate"] for c in overview["councilors"]),
+            }
+        result.append(council | {"summary": summary})
+    return result
 
 
 def voting(cities: list[dict]) -> str:
@@ -247,12 +270,10 @@ def places(councils: list[dict]) -> str:
 
 
 def main() -> None:
-    councils = [
-        c for c in fetch_json(f"{VOTES}assets/data/jurisdictions.json")["jurisdictions"] if c["has_data"]
-    ]
-    terms = {c["summary"]["compare_term_id"] for c in councils}
-    require(len(terms) == 1, f"councils are compared over different terms: {sorted(terms)}")
-    term = terms.pop().replace("-", " až ")
+    councils = over_common_term(
+        [c for c in fetch_json(f"{VOTES}assets/data/jurisdictions.json")["jurisdictions"] if c["has_data"]]
+    )
+    term = councils[0]["summary"]["compare_term_id"].replace("-", " až ")
     people = sum(c["summary"]["compare_councilors"] for c in councils)
     votes = sum(c["summary"]["compare_votes"] for c in councils)
 
