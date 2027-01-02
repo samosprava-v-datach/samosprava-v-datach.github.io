@@ -4,6 +4,7 @@ Headlines are statements about the data. The build stops when one is no longer t
 and the last published page stays online.
 """
 
+import csv
 import json
 import re
 from datetime import date
@@ -20,6 +21,7 @@ SPENDING_BRATISLAVA = f"{HOME}bratislava-crzp/"
 NONCOMMERCIAL = '<a href="https://creativecommons.org/licenses/by-nc/4.0/deed.sk">CC BY-NC 4.0</a>'
 CITIES_HOUSING = f"{HOME}byvanie/"
 BUDGETS = f"{HOME}rozpocty/"
+TAXES = f"{HOME}dane-a-poplatky/"
 COMPARISON = "https://raw.githubusercontent.com/samosprava-v-datach/rozpocty/main/data/comparison.json"
 HOUSING = "https://raw.githubusercontent.com/samosprava-v-datach/byvanie/main/cities/{}/homes.json"
 CONTACT = "samosprava.data.opravy@gmail.com"
@@ -50,6 +52,7 @@ OTHER_SITES = {
         *([(SPENDING_SITES[slug], "Výdavky")] if slug in SPENDING_SITES else []),
         (f"{BUDGETS}{slug}/", "Rozpočet a dlh"),
         (f"{CITIES_HOUSING}{slug}/", "Byty a obyvatelia"),
+        (f"{TAXES}{slug}/", "Dane a poplatky"),
     ]
     for slug in CAPITALS
 }
@@ -241,6 +244,32 @@ def housing(cities: dict[str, dict]) -> str:
     )
 
 
+def taxes(cities: list[dict]) -> str:
+    """What the same household pays in a year in each regional capital."""
+    total_key, pass_key, year_key = "Modelová domácnosť spolu (€/rok)", "MHD najlacnejšie na celý rok (€)", "Platnosť daní (rok)"
+    require({c["Slug"] for c in cities} == set(CAPITALS), "the taxes and fees are from other cities")
+    years = {c[year_key] for c in cities}
+    require(len(years) == 1, f"the taxes are from different years: {sorted(years)}")
+    bills = sorted(((c["Slug"], float(c[total_key]), 2 * float(c[pass_key])) for c in cities), key=lambda row: -row[1])
+    require(round(bills[0][1]) > round(bills[1][1]) and round(bills[-1][1]) < round(bills[-2][1]), "two cities share the highest or the lowest bill")
+    rows = "".join(
+        f'<tr><th scope="row"><a href="{TAXES}{slug}/">{CAPITALS[slug][0]}</a></th>'
+        f'<td class="plot" aria-hidden="true"><span style="--zero:0%"><i class="debt" style="left:0;width:{total / bills[0][1] * 100:.1f}%"></i></span></td>'
+        f"<td>{fares:.0f}\u00a0€</td><td>{total:.0f}\u00a0€</td></tr>"
+        for slug, total, fares in bills
+    )
+    return finding(
+        f"Za daň z bytu, odpad a MHD zaplatí rovnaká domácnosť najviac v {CAPITALS[bills[0][0]][1]}, najmenej v {CAPITALS[bills[-1][0]][1]}",
+        '<table class="twin"><thead><tr><th>Mesto</th><td class="plot"></td><th>Z toho MHD</th><th>Spolu za rok</th></tr></thead>'
+        f"<tbody>{rows}</tbody></table>",
+        f"Trojčlenná domácnosť v 70 m² byte v roku {years.pop()}, dvaja dospelí jazdia MHD celý rok na najlacnejší predplatný lístok. Pri kúpe mesačných "
+        "lístkov je poradie miest iné. V Bratislave sa za odpad platí podľa nádob, preto je jej suma skôr spodným odhadom. "
+        "Zdroj: všeobecne záväzné nariadenia miest a cenníky dopravcov.",
+        TAXES,
+        "Dane a poplatky v krajských mestách",
+    )
+
+
 def places(councils: list[dict]) -> str:
     """Every city and region with links to all that the sites have about it."""
     order = str.maketrans("áäčďéíĺľňóôŕšťúýž", "aacdeillnoorstuyz")
@@ -283,9 +312,10 @@ def main() -> None:
         + money
         + budgets(fetch_json(COMPARISON))
         + housing({slug: fetch_json(HOUSING.format(slug.replace("-", "_"))) for slug in CAPITALS})
+        + taxes(list(csv.DictReader(fetch(f"{TAXES}dane-a-poplatky.csv").removeprefix("\ufeff").splitlines())))
     )
     description = (
-        "Ako hlasujú poslanci, na čo mestá míňajú, koľko dlhujú a koľko bytov v nich pribúda. "
+        "Ako hlasujú poslanci, na čo mestá míňajú, koľko dlhujú, koľko bytov v nich pribúda a koľko v nich domácnosti platia na daniach a poplatkoch. "
         "Prehľady z verejných záznamov slovenských miest a krajov."
     )
     html = f"""<!doctype html>
@@ -314,7 +344,7 @@ def main() -> None:
 <main id="obsah">
 <div class="wrap intro">
 <h1>Slovenské mestá a kraje v číslach</h1>
-<p class="lead">Z verejných záznamov zisťujeme, ako hlasujú poslanci, na čo mestá míňajú, koľko dlhujú a koľko bytov v nich pribúda. Pri každom grafe je odkaz na podrobné údaje, takže si čísla môžete overiť.</p>
+<p class="lead">Z verejných záznamov zisťujeme, ako hlasujú poslanci, na čo mestá míňajú, koľko dlhujú, koľko bytov v nich pribúda a koľko v nich domácnosti platia na daniach a poplatkoch. Pri každom grafe je odkaz na podrobné údaje, takže si čísla môžete overiť.</p>
 <p class="lead"><a href="#mesta">Nájdite svoje mesto alebo kraj</a></p>
 <dl class="figures">
   <div><dt>poslancov v {len(councils)} mestských a krajských zastupiteľstvách (kto sedel v dvoch, je tu dvakrát)</dt><dd>{num(people)}</dd></div>
@@ -333,7 +363,7 @@ def main() -> None:
 <section class="block"><div class="wrap">
 <h2>O projekte</h2>
 <dl class="about">
-  <div id="zdroje"><dt>Odkiaľ sú údaje</dt><dd>Hlasovania berieme zo záznamov, ktoré mestá a kraje zverejňujú na svojich stránkach. Údaje o výdavkoch sú z <a href="https://egov.trnava.sk/default.aspx?NavigationState=1100:0:">otvorených dát mesta Trnava</a>, z <a href="https://www.crz.gov.sk/">Centrálneho registra zmlúv</a> a z <a href="https://data.bratislava.sk/">Open Data Bratislava</a>. Údaje o bytoch a obyvateľoch sú najmä zo <a href="https://statdata.statistics.sk/">Štatistického úradu SR</a> a z otvorených dát miest. Rozpočty a dlhy pochádzajú z <a href="https://www.registeruz.sk/">Registra účtovných závierok</a> a z dokumentov miest. Údaje o výdavkoch Bratislavy môžete použiť len nekomerčne, majú licenciu {NONCOMMERCIAL}. Ďalšie zdroje nájdete pri jednotlivých prehľadoch.</dd></div>
+  <div id="zdroje"><dt>Odkiaľ sú údaje</dt><dd>Hlasovania berieme zo záznamov, ktoré mestá a kraje zverejňujú na svojich stránkach. Údaje o výdavkoch sú z <a href="https://egov.trnava.sk/default.aspx?NavigationState=1100:0:">otvorených dát mesta Trnava</a>, z <a href="https://www.crz.gov.sk/">Centrálneho registra zmlúv</a> a z <a href="https://data.bratislava.sk/">Open Data Bratislava</a>. Údaje o bytoch a obyvateľoch sú najmä zo <a href="https://statdata.statistics.sk/">Štatistického úradu SR</a> a z otvorených dát miest. Rozpočty a dlhy pochádzajú z <a href="https://www.registeruz.sk/">Registra účtovných závierok</a> a z dokumentov miest. Dane, poplatky a ceny MHD sú zo všeobecne záväzných nariadení miest a z cenníkov dopravcov. Údaje o výdavkoch Bratislavy môžete použiť len nekomerčne, majú licenciu {NONCOMMERCIAL}. Ďalšie zdroje nájdete pri jednotlivých prehľadoch.</dd></div>
   <div><dt>Neoficiálny projekt</dt><dd>Samosprávu v dátach neprevádzkujú mestá ani kraje a nezodpovedajú za naše výpočty.</dd></div>
   <div><dt>Čo z čísel nevyčítate</dt><dd>Čísla neukazujú príčiny. Poslanec mohol chýbať pre chorobu a nový byt môže byť prázdny. V každom prehľade preto vysvetľujeme, ako údaje čítať.</dd></div>
   <div><dt>Súkromie</dt><dd>V prehľadoch výdavkov, rozpočtov a bytov neuvádzame mená súkromných osôb. Stránka nepoužíva cookies. Návštevnosť meriame nástrojom GoatCounter, ktorý jednotlivých ľudí nesleduje.</dd></div>
@@ -344,7 +374,7 @@ def main() -> None:
 </main>
 <footer class="site-foot"><div class="wrap">
 <b>Samospráva v dátach</b>
-<nav class="foot-links" aria-label="Ďalšie stránky"><div><b>Témy</b><ul><li><a href="{VOTES}">Hlasovania v mestách a krajoch</a></li><li><a href="{BUDGETS}">Rozpočty a dlhy miest</a></li><li><a href="{CITIES_HOUSING}">Byty a obyvatelia miest</a></li></ul></div><div><b>Mestá a kraje</b><ul><li><a href="#mesta">Nájdite svoje mesto alebo kraj</a></li><li><a href="{CITIES_HOUSING}porovnanie/">Porovnanie krajských miest</a></li></ul></div></nav>
+<nav class="foot-links" aria-label="Ďalšie stránky"><div><b>Témy</b><ul><li><a href="{VOTES}">Hlasovania v mestách a krajoch</a></li><li><a href="{BUDGETS}">Rozpočty a dlhy miest</a></li><li><a href="{CITIES_HOUSING}">Byty a obyvatelia miest</a></li><li><a href="{TAXES}">Dane a poplatky miest</a></li></ul></div><div><b>Mestá a kraje</b><ul><li><a href="#mesta">Nájdite svoje mesto alebo kraj</a></li><li><a href="{CITIES_HOUSING}porovnanie/">Porovnanie krajských miest</a></li></ul></div></nav>
 <p class="note">Neoficiálny projekt, ktorý neprevádzkujú mestá ani kraje. Čísla na tejto stránke sme načítali {day(date.today().isoformat())}.</p>
 </div></footer>
 </body>
