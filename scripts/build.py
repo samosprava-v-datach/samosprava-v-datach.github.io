@@ -22,6 +22,7 @@ NONCOMMERCIAL = '<a href="https://creativecommons.org/licenses/by-nc/4.0/deed.sk
 CITIES_HOUSING = f"{HOME}byvanie/"
 BUDGETS = f"{HOME}rozpocty/"
 TAXES = f"{HOME}dane-a-poplatky/"
+COMPANIES = f"{HOME}mestske-podniky/"
 COMPARISON = "https://raw.githubusercontent.com/samosprava-v-datach/rozpocty/main/data/comparison.json"
 HOUSING = "https://raw.githubusercontent.com/samosprava-v-datach/byvanie/main/cities/{}/homes.json"
 CONTACT = "samosprava.data.opravy@gmail.com"
@@ -53,6 +54,7 @@ OTHER_SITES = {
         (f"{BUDGETS}{slug}/", "Rozpočet a dlh"),
         (f"{CITIES_HOUSING}{slug}/", "Byty a obyvatelia"),
         (f"{TAXES}{slug}/", "Dane a poplatky"),
+        (f"{COMPANIES}{slug}/", "Mestské podniky"),
     ]
     for slug in CAPITALS
 }
@@ -215,6 +217,35 @@ def budgets(comparison: dict) -> str:
     )
 
 
+def companies(rows: list[dict]) -> str:
+    """Bank loans of the companies in which a regional capital has more than half."""
+    slugs = {name: slug for slug, (name, _) in CAPITALS.items()}
+    require({r["mesto"] for r in rows} == set(slugs), "the companies are from other cities")
+    years = {r["rok"] for r in rows}
+    require(len(years) == 1, f"the companies have statements from different years: {sorted(years)}")
+    loans = {name: [float(r["bankove_uvery_eur"]) for r in rows if r["mesto"] == name and r["skupina_podielu"] == "vacsinovy"] for name in slugs}
+    require(all(loans.values()), "a city has no company with a majority share")
+    cities = sorted(((name, len(own), sum(own)) for name, own in loans.items()), key=lambda row: -row[2])
+    top = cities[0]
+    require(top[2] > sum(debt for _, _, debt in cities[1:]), "companies of one city no longer owe more than all the others together")
+    body = "".join(
+        f'<tr><th scope="row"><a href="{COMPANIES}{slugs[name]}/">{name}</a></th>'
+        f'<td class="plot" aria-hidden="true"><span style="--zero:0%"><i class="debt" style="left:0;width:{debt / top[2] * 100:.1f}%"></i></span></td>'
+        f"<td>{count}</td><td>{millions(debt)}</td></tr>"
+        for name, count, debt in cities
+    )
+    return finding(
+        f"Mestské firmy v {CAPITALS[slugs[top[0]]][1]} dlhujú bankám viac ako firmy všetkých ostatných krajských miest spolu",
+        '<table class="twin"><thead><tr><th>Mesto</th><td class="plot"></td><th>Firmy</th><th>Úvery v mil.\u00a0€</th></tr></thead>'
+        f"<tbody>{body}</tbody></table>",
+        f"Bankové úvery na konci roka {years.pop()} v akciových spoločnostiach a s. r. o., v ktorých má mesto viac ako polovicu. Počítame celý úver firmy, "
+        "aj keď v nej má podiel aj niekto iný. Tieto úvery nie sú v dlhu miest v grafe vyššie. Spoločné podniky s podielom 50\u00a0% a menšinové účasti sú na stránkach miest. "
+        "Zdroj: Register účtovných závierok a dokumenty miest.",
+        COMPANIES,
+        "Mestské podniky krajských miest",
+    )
+
+
 def housing(cities: dict[str, dict]) -> str:
     """Flats and residents of all regional capitals, by slug."""
     change = lambda rows: (rows["2021"] - rows["2011"]) / rows["2011"] * 100
@@ -298,6 +329,10 @@ def places(councils: list[dict]) -> str:
     return f'<div class="places">{table("Mesto", cities, True)}{table("Kraj", regions, False)}</div>'
 
 
+def fetch_csv(url: str) -> list[dict]:
+    return list(csv.DictReader(fetch(url).removeprefix("\ufeff").splitlines()))
+
+
 def main() -> None:
     councils = over_common_term(
         [c for c in fetch_json(f"{VOTES}assets/data/jurisdictions.json")["jurisdictions"] if c["has_data"]]
@@ -311,11 +346,12 @@ def main() -> None:
         voting([c for c in councils if c["level"] == "city"])
         + money
         + budgets(fetch_json(COMPARISON))
+        + companies(fetch_csv(f"{COMPANIES}mestske-podniky.csv"))
         + housing({slug: fetch_json(HOUSING.format(slug.replace("-", "_"))) for slug in CAPITALS})
-        + taxes(list(csv.DictReader(fetch(f"{TAXES}dane-a-poplatky.csv").removeprefix("\ufeff").splitlines())))
+        + taxes(fetch_csv(f"{TAXES}dane-a-poplatky.csv"))
     )
     description = (
-        "Ako hlasujú poslanci, na čo mestá míňajú, koľko dlhujú, koľko bytov v nich pribúda a koľko v nich domácnosti platia na daniach a poplatkoch. "
+        "Ako hlasujú poslanci, na čo mestá míňajú, koľko dlhujú ony a ich firmy, koľko bytov v nich pribúda a koľko v nich domácnosti platia na daniach a poplatkoch. "
         "Prehľady z verejných záznamov slovenských miest a krajov."
     )
     html = f"""<!doctype html>
@@ -344,7 +380,7 @@ def main() -> None:
 <main id="obsah">
 <div class="wrap intro">
 <h1>Slovenské mestá a kraje v číslach</h1>
-<p class="lead">Z verejných záznamov zisťujeme, ako hlasujú poslanci, na čo mestá míňajú, koľko dlhujú, koľko bytov v nich pribúda a koľko v nich domácnosti platia na daniach a poplatkoch. Pri každom grafe je odkaz na podrobné údaje, takže si čísla môžete overiť.</p>
+<p class="lead">Z verejných záznamov zisťujeme, ako hlasujú poslanci, na čo mestá míňajú, koľko dlhujú ony a ich firmy, koľko bytov v nich pribúda a koľko v nich domácnosti platia na daniach a poplatkoch. Pri každom grafe je odkaz na podrobné údaje, takže si čísla môžete overiť.</p>
 <p class="lead"><a href="#mesta">Nájdite svoje mesto alebo kraj</a></p>
 <dl class="figures">
   <div><dt>poslancov v {len(councils)} mestských a krajských zastupiteľstvách (kto sedel v dvoch, je tu dvakrát)</dt><dd>{num(people)}</dd></div>
@@ -363,7 +399,7 @@ def main() -> None:
 <section class="block"><div class="wrap">
 <h2>O projekte</h2>
 <dl class="about">
-  <div id="zdroje"><dt>Odkiaľ sú údaje</dt><dd>Hlasovania berieme zo záznamov, ktoré mestá a kraje zverejňujú na svojich stránkach. Údaje o výdavkoch sú z <a href="https://egov.trnava.sk/default.aspx?NavigationState=1100:0:">otvorených dát mesta Trnava</a>, z <a href="https://www.crz.gov.sk/">Centrálneho registra zmlúv</a> a z <a href="https://data.bratislava.sk/">Open Data Bratislava</a>. Údaje o bytoch a obyvateľoch sú najmä zo <a href="https://statdata.statistics.sk/">Štatistického úradu SR</a> a z otvorených dát miest. Rozpočty a dlhy pochádzajú z <a href="https://www.registeruz.sk/">Registra účtovných závierok</a> a z dokumentov miest. Dane, poplatky a ceny MHD sú zo všeobecne záväzných nariadení miest a z cenníkov dopravcov. Údaje o výdavkoch Bratislavy môžete použiť len nekomerčne, majú licenciu {NONCOMMERCIAL}. Ďalšie zdroje nájdete pri jednotlivých prehľadoch.</dd></div>
+  <div id="zdroje"><dt>Odkiaľ sú údaje</dt><dd>Hlasovania berieme zo záznamov, ktoré mestá a kraje zverejňujú na svojich stránkach. Údaje o výdavkoch sú z <a href="https://egov.trnava.sk/default.aspx?NavigationState=1100:0:">otvorených dát mesta Trnava</a>, z <a href="https://www.crz.gov.sk/">Centrálneho registra zmlúv</a> a z <a href="https://data.bratislava.sk/">Open Data Bratislava</a>. Údaje o bytoch a obyvateľoch sú najmä zo <a href="https://statdata.statistics.sk/">Štatistického úradu SR</a> a z otvorených dát miest. Rozpočty, dlhy a čísla mestských firiem pochádzajú z <a href="https://www.registeruz.sk/">Registra účtovných závierok</a> a z dokumentov miest. Dane, poplatky a ceny MHD sú zo všeobecne záväzných nariadení miest a z cenníkov dopravcov. Údaje o výdavkoch Bratislavy môžete použiť len nekomerčne, majú licenciu {NONCOMMERCIAL}. Ďalšie zdroje nájdete pri jednotlivých prehľadoch.</dd></div>
   <div><dt>Neoficiálny projekt</dt><dd>Samosprávu v dátach neprevádzkujú mestá ani kraje a nezodpovedajú za naše výpočty.</dd></div>
   <div><dt>Čo z čísel nevyčítate</dt><dd>Čísla neukazujú príčiny. Poslanec mohol chýbať pre chorobu a nový byt môže byť prázdny. V každom prehľade preto vysvetľujeme, ako údaje čítať.</dd></div>
   <div><dt>Súkromie</dt><dd>V prehľadoch výdavkov, rozpočtov a bytov neuvádzame mená súkromných osôb. Stránka nepoužíva cookies. Návštevnosť meriame nástrojom GoatCounter, ktorý jednotlivých ľudí nesleduje.</dd></div>
@@ -374,7 +410,7 @@ def main() -> None:
 </main>
 <footer class="site-foot"><div class="wrap">
 <b>Samospráva v dátach</b>
-<nav class="foot-links" aria-label="Ďalšie stránky"><div><b>Témy</b><ul><li><a href="{VOTES}">Hlasovania v mestách a krajoch</a></li><li><a href="{BUDGETS}">Rozpočty a dlhy miest</a></li><li><a href="{CITIES_HOUSING}">Byty a obyvatelia miest</a></li><li><a href="{TAXES}">Dane a poplatky miest</a></li></ul></div><div><b>Mestá a kraje</b><ul><li><a href="#mesta">Nájdite svoje mesto alebo kraj</a></li><li><a href="{CITIES_HOUSING}porovnanie/">Porovnanie krajských miest</a></li></ul></div></nav>
+<nav class="foot-links" aria-label="Ďalšie stránky"><div><b>Témy</b><ul><li><a href="{VOTES}">Hlasovania v mestách a krajoch</a></li><li><a href="{BUDGETS}">Rozpočty a dlhy miest</a></li><li><a href="{COMPANIES}">Mestské podniky krajských miest</a></li><li><a href="{CITIES_HOUSING}">Byty a obyvatelia miest</a></li><li><a href="{TAXES}">Dane a poplatky miest</a></li></ul></div><div><b>Mestá a kraje</b><ul><li><a href="#mesta">Nájdite svoje mesto alebo kraj</a></li><li><a href="{CITIES_HOUSING}porovnanie/">Porovnanie krajských miest</a></li></ul></div></nav>
 <p class="note">Neoficiálny projekt, ktorý neprevádzkujú mestá ani kraje. Čísla na tejto stránke sme načítali {day(date.today().isoformat())}.</p>
 </div></footer>
 </body>
